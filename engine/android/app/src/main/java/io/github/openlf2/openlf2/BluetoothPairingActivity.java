@@ -6,15 +6,23 @@ import android.app.Activity;
 import android.app.AlertDialog;
 import android.bluetooth.BluetoothAdapter;
 import android.bluetooth.BluetoothDevice;
+import android.content.BroadcastReceiver;
+import android.content.Context;
 import android.content.Intent;
+import android.content.IntentFilter;
 import android.content.pm.PackageManager;
 import android.os.Build;
 import android.os.Bundle;
+import android.os.Handler;
+import android.os.Looper;
 import android.widget.Button;
 import android.widget.TextView;
 import android.widget.Toast;
 import java.util.ArrayList;
 import java.util.List;
+import java.util.LinkedHashSet;
+import java.util.Set;
+import androidx.core.content.ContextCompat;
 import org.json.JSONObject;
 
 /**
@@ -33,6 +41,32 @@ public final class BluetoothPairingActivity extends Activity {
     private final List<Button> actions = new ArrayList<>();
     private BluetoothSession session;
     private boolean transferred;
+    private static final int PERMISSIONS = 4202;
+    private static final int ENABLE = 4203;
+    private static final int DISCOVERABLE = 4204;
+    private enum Action { SEARCH, HOST, JOIN }
+    private Action pendingAction;
+    private BluetoothAdapter scanningAdapter;
+    private final Set<BluetoothDevice> discovered = new LinkedHashSet<>();
+    private final Handler mainHandler = new Handler(Looper.getMainLooper());
+    private final Runnable finishDiscovery = () -> {
+        BluetoothAdapter adapter = scanningAdapter;
+        if (adapter == null) return;
+        stopDiscovery();
+        showPeers(adapter);
+    };
+    private final BroadcastReceiver discovery = new BroadcastReceiver() {
+        @SuppressWarnings("deprecation")
+        @Override public void onReceive(Context context, Intent intent) {
+            if (scanningAdapter == null) return;
+            if (BluetoothDevice.ACTION_FOUND.equals(intent.getAction())) {
+                BluetoothDevice device = intent.getParcelableExtra(BluetoothDevice.EXTRA_DEVICE);
+                if (device != null) discovered.add(device);
+            } else if (BluetoothAdapter.ACTION_DISCOVERY_FINISHED.equals(intent.getAction())) {
+                finishDiscovery.run();
+            }
+        }
+    };
 
     @Override protected void onCreate(Bundle state) {
         super.onCreate(state);
@@ -47,12 +81,13 @@ public final class BluetoothPairingActivity extends Activity {
         host.setText("UTWÓRZ POKÓJ");
         join.setText("DOŁĄCZ");
         back.setText("WSTECZ");
-        search.setOnClickListener(v -> pair());
-        host.setOnClickListener(v -> connect(true));
-        join.setOnClickListener(v -> connect(false));
+        search.setOnClickListener(v -> connect(Action.SEARCH));
+        host.setOnClickListener(v -> connect(Action.HOST));
+        join.setOnClickListener(v -> connect(Action.JOIN));
         back.setOnClickListener(v -> leave());
         Button cancel = findViewById(R.id.pf_cancel);
         cancel.setOnClickListener(v -> {
+            stopDiscovery();
             BluetoothSession.closeCurrent(); session = null;
             for (Button action : actions) action.setEnabled(true);
             cancel.setVisibility(android.view.View.GONE);
@@ -64,42 +99,168 @@ public final class BluetoothPairingActivity extends Activity {
         if (adapter() == null) status.setText("Ten telefon nie udostępnia Bluetooth. Wybierz grę lokalną.");
     }
     private BluetoothAdapter adapter() { return BluetoothAdapter.getDefaultAdapter(); }
-    private void pair() {
-        try { startActivity(new Intent(android.provider.Settings.ACTION_BLUETOOTH_SETTINGS)); }
-        catch (android.content.ActivityNotFoundException absent) {
-            status.setText("Otwórz ustawienia Bluetooth telefonu i sparuj oba telefony.");
+    @SuppressLint("MissingPermission")
+    private void connect(Action action) {
+        List<String> permissions = new ArrayList<>();
+        if (Build.VERSION.SDK_INT >= 31) {
+            permissions.add(Manifest.permission.BLUETOOTH_CONNECT);
+            if (action == Action.SEARCH) permissions.add(Manifest.permission.BLUETOOTH_SCAN);
+            if (action == Action.HOST) permissions.add(Manifest.permission.BLUETOOTH_ADVERTISE);
+        } else if (Build.VERSION.SDK_INT >= 23 && action == Action.SEARCH) {
+            permissions.add(Manifest.permission.ACCESS_FINE_LOCATION);
         }
-    }
-    @SuppressLint("MissingPermission") // Explicit runtime gate below; no discovery or location access.
-    private void connect(boolean host) {
-        if (Build.VERSION.SDK_INT >= 31 && checkSelfPermission(Manifest.permission.BLUETOOTH_CONNECT)
-                != PackageManager.PERMISSION_GRANTED) {
-            requestPermissions(new String[]{Manifest.permission.BLUETOOTH_CONNECT}, 4202);
-            status.setText("Zezwól na połączenie z urządzeniami w pobliżu, a następnie wybierz tryb ponownie.");
+        for (int index = permissions.size() - 1; index >= 0; index--) {
+            if (ContextCompat.checkSelfPermission(this, permissions.get(index)) == PackageManager.PERMISSION_GRANTED) {
+                permissions.remove(index);
+            }
+        }
+        if (Build.VERSION.SDK_INT >= 23 && !permissions.isEmpty()) {
+            pendingAction = action;
+            requestPermissions(permissions.toArray(new String[0]), PERMISSIONS);
             return;
         }
         BluetoothAdapter adapter = adapter();
-        if (adapter == null) { status.setText("Ten telefon nie udostępnia Bluetooth. Wybierz grę lokalną."); return; }
+        if (adapter == null) {
+            status.setText("Ten telefon nie udostępnia Bluetooth. Wybierz grę lokalną.");
+            return;
+        }
         try {
-            if (!adapter.isEnabled()) {
-                startActivityForResult(new Intent(BluetoothAdapter.ACTION_REQUEST_ENABLE), 4203);
-                status.setText("Włącz Bluetooth i ponownie wybierz tryb."); return;
+            if (action == Action.HOST) {
+                Intent visible = new Intent(BluetoothAdapter.ACTION_REQUEST_DISCOVERABLE);
+                visible.putExtra(BluetoothAdapter.EXTRA_DISCOVERABLE_DURATION, 120);
+                startActivityForResult(visible, DISCOVERABLE);
+            } else if (!adapter.isEnabled()) {
+                pendingAction = action;
+                startActivityForResult(new Intent(BluetoothAdapter.ACTION_REQUEST_ENABLE), ENABLE);
+            } else if (action == Action.SEARCH) {
+                scan(adapter);
+            } else {
+                showPeers(adapter);
             }
-            if (host) { start(adapter, null); return; }
+        } catch (SecurityException | android.content.ActivityNotFoundException error) {
+            pendingAction = null;
+            android.util.Log.w("PF-Bluetooth", "System Bluetooth action failed", error);
+            status.setText("Nie można uruchomić Bluetooth. Sprawdź ustawienia i uprawnienia telefonu.");
+        }
+    }
+
+    @Override public void onRequestPermissionsResult(int request, String[] permissions, int[] results) {
+        super.onRequestPermissionsResult(request, permissions, results);
+        if (request != PERMISSIONS || isFinishing()) return;
+        Action action = pendingAction;
+        pendingAction = null;
+        if (results.length == 0) return;
+        for (int result : results) {
+            if (result != PackageManager.PERMISSION_GRANTED) {
+                status.setText("Odmówiono dostępu do Bluetooth lub lokalizacji. Możesz ponowić próbę.");
+                return;
+            }
+        }
+        if (action != null) connect(action);
+    }
+
+    @Override protected void onActivityResult(int request, int result, Intent data) {
+        super.onActivityResult(request, result, data);
+        if (isFinishing()) return;
+        if (request == DISCOVERABLE) {
+            BluetoothAdapter adapter = adapter();
+            if (result > 0 && adapter != null) start(adapter, null);
+            else status.setText("Nie włączono wykrywalności gospodarza. Możesz ponowić próbę.");
+        } else if (request == ENABLE) {
+            Action action = pendingAction;
+            pendingAction = null;
+            if (result == RESULT_OK && action != null) connect(action);
+            else status.setText("Bluetooth pozostaje wyłączony.");
+        }
+    }
+
+    @SuppressLint("MissingPermission")
+    private void scan(BluetoothAdapter adapter) {
+        discovered.clear();
+        IntentFilter filter = new IntentFilter(BluetoothDevice.ACTION_FOUND);
+        filter.addAction(BluetoothAdapter.ACTION_DISCOVERY_FINISHED);
+        // These are protected Android broadcasts from Bluetooth, which may use a separate UID.
+        ContextCompat.registerReceiver(this, discovery, filter, ContextCompat.RECEIVER_EXPORTED);
+        scanningAdapter = adapter;
+        boolean started = false;
+        try {
+            started = adapter.startDiscovery();
+            if (started) {
+                for (Button action : actions) action.setEnabled(false);
+                findViewById(R.id.pf_cancel).setVisibility(android.view.View.VISIBLE);
+                status.setText("Szukam urządzeń Bluetooth…");
+                mainHandler.postDelayed(finishDiscovery, 25_000);
+                return;
+            }
+            status.setText("Nie można rozpocząć wyszukiwania Bluetooth.");
+        } finally {
+            if (!started) stopDiscovery();
+        }
+    }
+
+    @SuppressLint("MissingPermission")
+    private void stopDiscovery() {
+        if (scanningAdapter == null) return;
+        BluetoothAdapter adapter = scanningAdapter;
+        scanningAdapter = null;
+        mainHandler.removeCallbacks(finishDiscovery);
+        unregisterReceiver(discovery);
+        try {
+            adapter.cancelDiscovery();
+        } catch (SecurityException error) {
+            android.util.Log.w("PF-Bluetooth", "Cannot cancel device discovery", error);
+        }
+        for (Button action : actions) action.setEnabled(true);
+        findViewById(R.id.pf_cancel).setVisibility(android.view.View.GONE);
+    }
+
+    @SuppressLint("MissingPermission")
+    private void showPeers(BluetoothAdapter adapter) {
+        try {
             List<BluetoothDevice> peers = new ArrayList<>(adapter.getBondedDevices());
-            if (peers.isEmpty()) { status.setText("Brak sparowanych urządzeń. Sparuj oba telefony przez SZUKAJ URZĄDZEŃ."); return; }
+            for (BluetoothDevice device : discovered) {
+                if (!peers.contains(device) && device.getType() != BluetoothDevice.DEVICE_TYPE_LE) peers.add(device);
+            }
+            if (peers.isEmpty()) {
+                status.setText("Brak urządzeń. Utwórz pokój na drugim telefonie i ponów wyszukiwanie.");
+                new AlertDialog.Builder(this).setTitle("Brak urządzeń Bluetooth")
+                    .setMessage(status.getText()).setPositiveButton("OK", null)
+                    .setNeutralButton("Ustawienia Bluetooth", (dialog, button) -> openBluetoothSettings())
+                    .show();
+                return;
+            }
+            status.setText("Wybierz gospodarza pokoju.");
             String[] labels = new String[peers.size()];
             for (int i = 0; i < peers.size(); i++) {
                 BluetoothDevice device = peers.get(i);
-                labels[i] = (device.getName() == null ? "Telefon" : device.getName()) + "\n" + device.getAddress();
+                String name = device.getName();
+                labels[i] = (name == null ? "Urządzenie Bluetooth" : name) + "\n" + device.getAddress();
             }
             new AlertDialog.Builder(this).setTitle("Wybierz telefon, który założył grę")
                 .setItems(labels, (dialog, index) -> start(adapter, peers.get(index)))
-                .setNegativeButton("Anuluj", null).show();
+                .setNegativeButton("Anuluj", null)
+                .setNeutralButton("Ustawienia Bluetooth", (dialog, button) -> openBluetoothSettings()).show();
         } catch (SecurityException error) {
-            status.setText("Brak zgody na Bluetooth. Sprawdź uprawnienia aplikacji w ustawieniach Androida.");
+            status.setText("Brak zgody na Bluetooth. Sprawdź uprawnienia aplikacji.");
         }
     }
+
+    private void openBluetoothSettings() {
+        try {
+            startActivity(new Intent(android.provider.Settings.ACTION_BLUETOOTH_SETTINGS));
+        } catch (android.content.ActivityNotFoundException error) {
+            status.setText("Otwórz ustawienia Bluetooth telefonu, aby sparować urządzenia.");
+        }
+    }
+
+    @Override protected void onStop() {
+        if (scanningAdapter != null) {
+            stopDiscovery();
+            status.setText("Wyszukiwanie Bluetooth przerwano. Możesz je ponowić.");
+        }
+        super.onStop();
+    }
+
     private void start(BluetoothAdapter adapter, BluetoothDevice peer) {
         findViewById(R.id.pf_cancel).setVisibility(android.view.View.VISIBLE);
         for (Button action : actions) action.setEnabled(false);
@@ -131,6 +292,7 @@ public final class BluetoothPairingActivity extends Activity {
     // Lua hub reopens directly on GRAJ ZDALNIE instead of its root (unlike the old
     // BluetoothLobbyActivity.launch(null,0), which left no flag and no RFCOMM link to tear down).
     private void leave() {
+        stopDiscovery();
         if (session != null) { BluetoothSession.closeCurrent(); session = null; }
         try {
             MobileCodeSettings settings = new MobileCodeSettings(getFilesDir());

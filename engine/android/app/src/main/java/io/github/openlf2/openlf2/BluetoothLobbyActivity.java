@@ -42,7 +42,17 @@ public final class BluetoothLobbyActivity extends Activity {
         Button back = findViewById(R.id.pf_quit);
         java.util.Collections.addAll(actions, moduleButton, network, settings, back);
         back.setOnClickListener(v -> launch(null, 0));
-        network.setOnClickListener(v -> showConnections());
+        network.setOnClickListener(v -> {
+            try {
+                MobileCodeSettings preferences = new MobileCodeSettings(getFilesDir());
+                org.json.JSONObject document = preferences.read();
+                document.put("little_fighters_start_menu", "remote");
+                preferences.write(document);
+                launch(null, 0);
+            } catch (java.io.IOException | org.json.JSONException error) {
+                status.setText(error.getMessage());
+            }
+        });
         settings.setOnClickListener(v -> new AlertDialog.Builder(this).setTitle("Android")
             .setItems(new String[]{"Android / Bluetooth","Diagnostyka / Diagnostics"}, (dialog, which) -> {
                 if (which == 0) showSettings();
@@ -134,7 +144,7 @@ public final class BluetoothLobbyActivity extends Activity {
     }
     private void refreshMenu() {
         moduleButton.setText(t("modules"));
-        ((Button)findViewById(R.id.pf_network)).setText("Wi-Fi / Bluetooth");
+        ((Button)findViewById(R.id.pf_network)).setText("Graj zdalnie");
         ((Button)findViewById(R.id.pf_settings)).setText(t("settings"));
         ((Button)findViewById(R.id.pf_quit)).setText(t("back"));
         ((Button)findViewById(R.id.pf_cancel)).setText(ClassicMenuData.localized(this).getText(R.string.pf_cancel));

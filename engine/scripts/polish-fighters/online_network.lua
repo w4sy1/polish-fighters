@@ -16,7 +16,10 @@ return function(base)
   end
   local state=create(options)
   if join then
+   state.lan_kind,state.lan_address=join.lan_kind,join.lan_address
+   if join.bluetooth then state.session.bluetooth=true;state.session.capacity=2 end
    base.begin(state,join.host,join.address)
+   if (state.lan_kind or join.bluetooth) and state.message then state.page='internet_error' end
    if join.host and join.internet~=false then client.host_started=true end
   end
   return state

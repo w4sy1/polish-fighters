@@ -39,8 +39,19 @@ return function(base)
    elseif id=='remote_wifi' then online.open(state,true,true,'wifi')
    else online.open(state,true,true,'hotspot') end
   elseif id=='remote_bluetooth' then
-   local opened,problem=hub.open_android_bluetooth and hub.open_android_bluetooth(context)
-   if not opened then state.hub_note=locale.text('save_error')..tostring(problem) end
+   if catalog.profile_id=='mixed-all' then state.hub_note='Do gry w sieci wybierz samodzielny moduł.'
+   else state.hub_mode='bluetooth';state.hub_bluetooth={} end
+  elseif id=='bluetooth_back' then
+   engine.network('bluetooth','cancel');state.hub_mode='remote';state.hub_bluetooth=nil
+  elseif id=='bluetooth_cancel' then
+   engine.network('bluetooth','cancel');state.hub_bluetooth={raw=(state.hub_bluetooth or {}).raw}
+  elseif id=='bluetooth_next' or id=='bluetooth_previous' then
+   local bt=state.hub_bluetooth
+   bt.page=(bt.page or 0)+(id=='bluetooth_next' and 1 or -1)
+  elseif id:sub(1,10)=='bluetooth_' then
+   local ok,problem=engine.network('bluetooth',id:sub(11))
+   state.hub_bluetooth={busy=ok~=nil,raw=state.hub_bluetooth and state.hub_bluetooth.raw}
+   state.hub_note=problem
   elseif id=='capacity' then
    local model=require('polish-fighters/dashboard_model')
    local value=model.current().room_capacity%8+1
@@ -163,6 +174,25 @@ return function(base)
  function base.update(state,input,context)
   if not state.hub_enabled then return update(state,input,context) end
   catalog_watch.poll(state)
+  if state.hub_mode=='bluetooth' then
+   local raw,problem=engine.network('bluetooth','status')
+   local bt=state.hub_bluetooth or {}
+   if raw and raw~='' and raw~=bt.raw then
+    local data=engine.json_decode(raw)
+    if data then
+     data.raw=raw;state.hub_bluetooth=data
+     state.hub_note=data.message~='' and data.message or nil
+     if data.port and (data.role=='host' or data.role=='join') then
+      require('polish-fighters/online_client').pending_join={
+       port=data.port,address='127.0.0.1',host=data.role=='host',internet=false,bluetooth=true}
+      context.action('network')
+      return
+     end
+    end
+   elseif problem then
+    state.hub_bluetooth={};state.hub_note=problem
+   end
+  end
   if state.page=="menu" and not state.hub_android then
    state.hub_pointer_x,state.hub_pointer_y=input.pointer_x,input.pointer_y
   end
@@ -242,7 +272,10 @@ return function(base)
   end
   -- No sound on hover: data/m_pass.wav is LF2's stage-clear jingle, and packs map it to music.
   if mapped.nav.cancel and state.hub_mode~='root' then
-   if state.hub_mode=='information' then state.hub_mode='settings'
+   if state.hub_mode=='bluetooth' then
+    local bt=state.hub_bluetooth or {}
+    activate(state,(bt.busy or bt.peers and #bt.peers>0) and 'bluetooth_cancel' or 'bluetooth_back',context)
+   elseif state.hub_mode=='information' then state.hub_mode='settings'
    elseif state.hub_mode=='credits_info' then state.hub_mode='credits'
    elseif state.hub_mode=='packs' then state.hub_pack_edit=nil;state.hub_mode='library'
    elseif state.hub_mode=='status' then state.hub_note=locale.text('audit_note')
@@ -273,6 +306,7 @@ return function(base)
   context.sprite('pe/menu_clip',{0,41,434,80},155,96,true)
   context.sprite('pe/menu_clip',{434,41,62,68},589,96,true)
   local heading=state.hub_edit and locale.text('controls') or
+   (state.hub_mode=='bluetooth' and 'BLUETOOTH') or
    (state.hub_mode=='information' and 'INFORMACJE') or
    locale.text(({root='battle',profile='battle',library='modules',packs='modules',players='players'})[state.hub_mode] or state.hub_mode or 'battle')
   if state.hub_mode~='root' and not state.hub_edit then text(context,heading,397,181,variants.blue,'center') end

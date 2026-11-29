@@ -30,6 +30,23 @@ public class LanArgumentsTest {
         assertEquals("23456",args.get(args.indexOf("--port")+1));
         assertFalse(args.contains("127.0.0.1"));
     }
+    @Test public void bluetoothModuleFollowsTheActiveScriptsAcrossInstallLayouts() throws Exception {
+        File root = temporary.getRoot();
+        File installedScripts = new File(root, "scripts");
+        assertBluetoothModule(root, null, installedScripts);
+        ready();
+        assertBluetoothModule(root, null, new File(root, "game/scripts"));
+        assertBluetoothModule(root, installedScripts, installedScripts);
+    }
+
+    private void assertBluetoothModule(File root, File scripts, File expectedRoot) throws Exception {
+        for (String role : new String[]{"host", "join"}) {
+            List<String> args = Arrays.asList(GameLaunchArguments.build(root, role, 23456, scripts));
+            assertEquals(expectedRoot.getAbsolutePath(), args.get(args.indexOf("--scripts") + 1));
+            assertEquals(new File(expectedRoot, "bluetooth-room").getAbsolutePath(), args.get(args.lastIndexOf("--mod") + 1));
+        }
+    }
+
     @Test public void badAddressesAndPortsAreRejected() throws Exception {
         File root=ready();
         for(String ip:new String[]{"127.0.0.1","0.0.0.0","256.1.1.1","1.2.3","1.2.3.","host"}) {

@@ -46,7 +46,8 @@ final class GameLaunchArguments {
                 if (previous.isFile()) { add(args, "--installer", previous); break; }
             }
         }
-        add(args, "--scripts", scripts == null ? new File(bundled ? game : files, "scripts") : scripts);
+        File scriptRoot = scripts == null ? new File(bundled ? game : files, "scripts") : scripts;
+        add(args, "--scripts", scriptRoot);
         add(args, "--config-dir", new File(files, "settings"));
         GamePackSettings settings = new GamePackSettings(files);
         String mode = settings.mode();
@@ -69,7 +70,7 @@ final class GameLaunchArguments {
         if (("host".equals(role) || "join".equals(role)) && port > 0 && port <= 65535) {
             args.add("--" + role); args.add("127.0.0.1");
             args.add("--port"); args.add(Integer.toString(port));
-            add(args, "--mod", new File(game, "scripts/bluetooth-room"));
+            add(args, "--mod", new File(scriptRoot, "bluetooth-room"));
         }
         return args.toArray(new String[0]);
     }

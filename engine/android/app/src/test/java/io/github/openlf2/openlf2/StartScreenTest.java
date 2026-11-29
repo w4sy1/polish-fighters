@@ -12,7 +12,6 @@ import org.junit.runner.RunWith;
 import org.robolectric.*;
 import org.robolectric.annotation.*;
 import org.robolectric.android.controller.ActivityController;
-import org.robolectric.shadows.ShadowAlertDialog;
 
 @RunWith(RobolectricTestRunner.class)
 @Config(sdk=28,qualifiers="w800dp-h360dp-land-mdpi")
@@ -36,13 +35,14 @@ public class StartScreenTest {
    assertEquals(OpenLF2Activity.class.getName(),next.getComponent().getClassName());
   }
  }
- @Test public void androidToolsExposeConnectionModes() {
+ @Test public void androidToolsOpenTheSameGameMenuForConnections() throws Exception {
   try(ActivityController<BluetoothLobbyActivity> controller=Robolectric.buildActivity(BluetoothLobbyActivity.class).setup()){
    BluetoothLobbyActivity activity=controller.get();
    activity.findViewById(R.id.pf_network).performClick();
-   android.app.AlertDialog dialog=ShadowAlertDialog.getLatestAlertDialog();
-   assertNotNull(dialog);
-   assertEquals(5,dialog.getListView().getAdapter().getCount());
+   Intent next=Shadows.shadowOf(activity).getNextStartedActivity();
+   assertEquals(OpenLF2Activity.class.getName(),next.getComponent().getClassName());
+   assertEquals("remote",new MobileCodeSettings(activity.getFilesDir()).read()
+       .optString("little_fighters_start_menu"));
   }
  }
  @Test public void loadingAndErrorUseNewLayout() throws Exception {

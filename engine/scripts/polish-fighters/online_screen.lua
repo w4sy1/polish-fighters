@@ -245,9 +245,9 @@ local function activate_simple(state,s,id,context)
   if not client.ipv4(ip) or ip=='0.0.0.0' or ip:match('^127%.') or port<1 or port>65535 then
    client.notice='Wpisz IPv4 gospodarza, np. 192.168.1.82.';return
   end
-  network_action(state,context,{host=false,address=ip,port=port,internet=false})
+  network_action(state,context,{host=false,address=ip,port=port,internet=false,lan_kind=s.kind or "wifi",lan_address=address})
  elseif id=='publish' and s.lan then
-  network_action(state,context,{host=true,address='0.0.0.0',port=12345,internet=false})
+  network_action(state,context,{host=true,address='0.0.0.0',port=12345,internet=false,lan_kind=s.kind or "wifi",lan_address=s.address})
  elseif id=='find' or id=='publish' then
   if client.pending and client.pending.operation~='list-rooms' then return end
   s.focus=nil;s.joining=id=='find';s.intent=s.joining and 'list' or 'publish';s.guest_retry=nil;s.publish_listed=nil

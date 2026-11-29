@@ -37,11 +37,12 @@ public final class BluetoothSession implements Closeable {
         Thread thread = new Thread(() -> {
             try {
                 if (peer == null) {
+                    final BluetoothServerSocket server;
                     synchronized (this) {
                         ensureOpen();
-                        listener = adapter.listenUsingRfcommWithServiceRecord("Polish Fighters", SERVICE);
+                        listener = server = adapter.listenUsingRfcommWithServiceRecord("Polish Fighters", SERVICE);
                     }
-                    BluetoothSocket accepted = listener.accept();
+                    BluetoothSocket accepted = server.accept(120000);
                     synchronized (this) {
                         if (closed) { accepted.close(); return; }
                         bluetooth = accepted;
@@ -67,12 +68,14 @@ public final class BluetoothSession implements Closeable {
                         ensureOpen(); bluetooth = peer.createRfcommSocketToServiceRecord(SERVICE);
                     }
                     bluetooth.connect();
+                    final ServerSocket server;
                     synchronized (this) {
-                        ensureOpen(); localListener = new ServerSocket(0, 1, loopback());
+                        ensureOpen();
+                        localListener = server = new ServerSocket(0, 1, loopback());
                     }
-                    callback.ready("join", localListener.getLocalPort());
-                    localListener.setSoTimeout(120000);
-                    Socket accepted = localListener.accept();
+                    server.setSoTimeout(120000);
+                    callback.ready("join", server.getLocalPort());
+                    Socket accepted = server.accept();
                     synchronized (this) {
                         if (closed) { accepted.close(); return; }
                         local = accepted; localListener.close(); localListener = null;
@@ -84,8 +87,11 @@ public final class BluetoothSession implements Closeable {
                 relay.run(local.getInputStream(), local.getOutputStream(),
                     bluetooth.getInputStream(), bluetooth.getOutputStream());
                 if (!closed) callback.failed("Połączenie Bluetooth zostało zakończone.");
-            } catch (IOException | InterruptedException | SecurityException error) {
-                if (!closed) callback.failed("Bluetooth: " + error.getMessage());
+            } catch (IOException | InterruptedException | RuntimeException error) {
+                if (!closed) {
+                    android.util.Log.w("PF-Bluetooth", "RFCOMM or local bridge failed", error);
+                    callback.failed("Bluetooth: " + error.getClass().getSimpleName());
+                }
             } finally { close(); }
         }, "PF-Bluetooth");
         thread.setDaemon(true); thread.start();

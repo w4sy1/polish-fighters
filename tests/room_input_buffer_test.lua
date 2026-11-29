@@ -76,6 +76,17 @@ assert(network.exchange(s,{[0]='',functions=''},0,'digest'))
 network.exchange(s,{[0]='',functions=''},0,'digest')
 assert(inputs(1)[1].keys=='udlrc','network wait corrupted queued command')
 
+-- Restarting the same room session must discard a command from the old match.
+messages={}
+s=session(1,0)
+assert(not network.exchange(s,{[0]='',functions=''},0,'digest'))
+assert(not network.exchange(s,{[0]='udlrc',functions=''},0,'digest'))
+assert(network.start(s,false,'192.168.1.5'))
+s.phase='ready';s.slot=1
+messages={}
+network.exchange(s,{[0]='',functions=''},0,'digest')
+assert(inputs(0)[1].keys=='','queued command crossed room sessions')
+
 -- A peer that stops answering times out instead of freezing the match.
 messages={}
 s=session(1,2);now=0

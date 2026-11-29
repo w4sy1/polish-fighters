@@ -58,3 +58,32 @@ assert(client.room_title({name='kuba: Arena',profile='lf2-classic'})=='kuba: Are
 assert(client.room_title({name='Arena',owner='ola',profile='lf2-classic'})=='ola: Arena / lf2-classic')
 assert(client.room_title({name='ola: Arena',owner='ola',profile='lf2-classic'})=='ola: Arena / lf2-classic')
 print('PASS online: room list shows the host nick')
+
+-- A failed hotspot attempt returns to the same form with a single navigation.
+client.pending=nil
+client.cleanup_room=nil
+client.host_started=nil
+client.room=nil
+client.token=nil
+state={
+ active='network',launch={},
+ network={lan_kind='hotspot',lan_address='192.168.1.5:23456',message='Connection timed out',
+          session={phase='failed'}}
+}
+frame_update=function(view) view.active='launch';view.network=nil end
+flow.update(state)
+local form=state.launch.hub_online
+assert(form.lan and form.kind=='hotspot' and form.address=='192.168.1.5:23456')
+assert(client.notice=='Connection timed out')
+flow.update(state)
+assert(state.launch.hub_online==form,'return recreated the LAN form on the next frame')
+
+local cancelled=false
+engine.network=function(op,cmd) cancelled=op=='bluetooth' and cmd=='cancel' end
+state={active='characters',launch={},session={bluetooth=true}}
+frame_update=function(view)
+ view.active='launch';view.session=nil;view.launch.message='Utracono Bluetooth'
+end
+flow.update(state)
+assert(cancelled and state.launch.hub_mode=='bluetooth' and not state.launch.hub_online)
+assert(state.launch.hub_note=='Utracono Bluetooth')

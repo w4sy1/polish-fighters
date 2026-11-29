@@ -15,10 +15,13 @@ return function(legacy)
    message='Rozbieżny stan gry (simulation desynchronized). Sesja została bezpiecznie przerwana.'
   elseif reason:find('desynchronized',1,true) then
    message='Rozłączono: utrata połączenia, limit czasu lub różny stan gry (simulation desynchronized).'
-  elseif reason:find('profile',1,true) or reason:find('protocol version mismatch',1,true) then
-   message='Niezgodny silnik, moduł lub dane gry. Użyj tej samej wersji na obu urządzeniach.'
+  elseif reason:find('protocol version mismatch',1,true) then
+   message='Niezgodna wersja protokołu pokoju. Lokalna: '..protocol..'.'
+  elseif reason:find('profile mismatch',1,true) then
+   message='Różne odciski silnika, skryptów lub danych modułu.'
   elseif reason:find('timed out',1,true) then
-   if s.internet then message='Przekroczono czas oczekiwania na pokój lub przekaźnik.'
+   if s.bluetooth then message='Przekroczono czas oczekiwania na drugi telefon.'
+   elseif s.internet then message='Przekroczono czas oczekiwania na pokój lub przekaźnik.'
    else message='Brak odpowiedzi pokoju. Sprawdź IP, port TCP '..s.port..', wspólną sieć i zaporę gospodarza.' end
   elseif s.internet then
    if reason=='room full' then message='Pokój jest pełny.'
@@ -61,7 +64,7 @@ return function(legacy)
   s.phase="connecting";s.deadline=engine.network_time()+timeout;return true
  end
  function room.close(s)
-  engine.network("close");s.phase="idle";s.received="";s.ticks={};s.sent_frame=0;s.waiting=nil;s.queued_unlock=0;s.queued_actions={};s.observed_actions={};s.queued_action_directions=nil;s.queued_back=nil;s.observed_back=nil
+  engine.network("close");s.phase="idle";s.received="";s.ticks={};s.sent_frame=0;s.waiting=nil;s.queued_unlock=0;s.queued_actions={};s.observed_actions={};s.queued_action_directions=nil;s.queued_command=nil;s.queued_back=nil;s.observed_back=nil
  end
  function room.ready(s,value) return send(s,{op="ready",value=value}) end
  function room.begin(s) return send(s,{op="start",delay=s.input_delay or lan_delay}) end
@@ -109,7 +112,8 @@ return function(legacy)
   if s.phase=="connecting" or s.phase=="greeting" then
    if engine.network_time()>s.deadline then return fail(s,"Room connection timed out") end
   elseif s.phase=="lobby" and engine.network_time()>(s.ping or 0) then
-   send(s,{op="ping"});s.ping=engine.network_time()+5000
+   if not send(s,{op="ping"}) then return nil,s.error end
+   s.ping=engine.network_time()+5000
   end
   return s.phase=="ready"
  end

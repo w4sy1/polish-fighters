@@ -62,10 +62,6 @@ local function open_android_screen(context,key)
  return true
 end
 function hub.open_android_tools(context) return open_android_screen(context,'little_fighters_open_android_tools') end
--- Android: BLUETOOTH is restart-wrapped, same quit+relaunch pattern as android_tools above;
--- OpenLF2Activity reads little_fighters_open_bluetooth on the next launch and opens
--- BluetoothPairingActivity (Etap 1.14 / Etap 4A).
-function hub.open_android_bluetooth(context) return open_android_screen(context,'little_fighters_open_bluetooth') end
 -- Android: the native Mods screen downloads and installs signed mods from Polish Fighters - GitHub.
 function hub.open_android_mods(context) context.action('open_android_mods') end
 function hub.rows(state,active_profile)
@@ -104,6 +100,20 @@ function hub.rows(state,active_profile)
   return {row('credits_info'),row('discord','discord_link'),row('report_bug'),row('report_bug_discord'),row('root','back')}
  elseif mode=='credits_info' then return {row('credits','back')}
  elseif mode=='players' then return {row('controls'),row('start_mode','start'),row('library','back')}
+ elseif mode=='bluetooth' then
+  local bt=state.hub_bluetooth or {}
+  local rows={}
+  if bt.busy then return {{'bluetooth_cancel','ANULUJ'}} end
+  if bt.peers and #bt.peers>0 then
+   local first=(bt.page or 0)*4+1
+   for i=first,math.min(first+3,#bt.peers) do rows[#rows+1]={'bluetooth_peer:'..(i-1),bt.peers[i]} end
+   if first+4<=#bt.peers then rows[#rows+1]={'bluetooth_next','DALEJ'} end
+   if first>1 then rows[#rows+1]={'bluetooth_previous','POPRZEDNIA STRONA'} end
+   rows[#rows+1]={'bluetooth_cancel','ANULUJ'}
+   return rows
+  end
+  return {{'bluetooth_search','SZUKAJ URZĄDZEŃ'},{'bluetooth_host','UTWÓRZ POKÓJ'},
+   {'bluetooth_join','DOŁĄCZ'},{'bluetooth_back',L('back')}}
  elseif mode=='remote' then
   -- Windows Bluetooth (Etap 4B) does not exist yet; state.hub_bluetooth_available lets a
   -- future native bridge override this per platform without touching this file again.

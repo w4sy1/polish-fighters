@@ -4,6 +4,7 @@ return function(base)
  function base.create(options)
   require('base/game/network').next_room=true
   local state=create(options)
+  state.session.bluetooth=true
   state.session.capacity=2
   return state
  end

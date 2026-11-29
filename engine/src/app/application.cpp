@@ -89,7 +89,7 @@ bool call_android_activity(const char* method, const char* argument = nullptr) {
     env->ExceptionClear();
     return false;
 }
-std::optional<std::string> android_mod_manager_result() {
+std::optional<std::string> android_activity_result(const char* method, const char* argument = nullptr) {
     auto* env = static_cast<JNIEnv*>(SDL_GetAndroidJNIEnv());
     if (env == nullptr) return std::nullopt;
     auto activity = static_cast<jobject>(SDL_GetAndroidActivity());
@@ -97,9 +97,14 @@ std::optional<std::string> android_mod_manager_result() {
     std::optional<std::string> result;
     const auto activity_class = env->GetObjectClass(activity);
     if (activity_class != nullptr) {
-        const auto take = env->GetMethodID(activity_class, "modManagerResult", "()Ljava/lang/String;");
+        const auto take = env->GetMethodID(activity_class, method,
+            argument ? "(Ljava/lang/String;)Ljava/lang/String;" : "()Ljava/lang/String;");
         if (take != nullptr) {
-            const auto value = static_cast<jstring>(env->CallObjectMethod(activity, take));
+            const auto command = argument ? env->NewStringUTF(argument) : nullptr;
+            const auto value = static_cast<jstring>(argument
+                ? (command ? env->CallObjectMethod(activity, take, command) : nullptr)
+                : env->CallObjectMethod(activity, take));
+            if (command) env->DeleteLocalRef(command);
             if (value != nullptr && !env->ExceptionCheck()) {
                 if (const auto chars = env->GetStringUTFChars(value, nullptr)) {
                     result = chars;
@@ -666,6 +671,13 @@ class OriginalDataSource final : public ScriptDataSource {
 public:
     explicit OriginalDataSource(const ResourceSource& resources) : resources_(resources) {}
     std::function<Result<std::string>()> profile_provider;
+#ifdef __ANDROID__
+    Result<std::string> bluetooth(std::string_view command) const override {
+        const std::string argument(command);
+        if (auto value = android_activity_result("gameBluetooth", argument.c_str())) return std::move(*value);
+        return fail(ErrorCode::script, "Bluetooth unavailable");
+    }
+#endif
     Result<std::string> network_profile() const override { return profile_provider(); }
     Result<ScriptValue> read(ScriptData kind, std::string_view path) const override {
         if (kind == ScriptData::background) {
@@ -1346,7 +1358,7 @@ Result<void> run(const Configuration& config, std::optional<ProfileRequest>& pro
         const auto input = platform->poll();
 #ifdef __ANDROID__
         if (mod_manager_open) {
-            if (auto selection = android_mod_manager_result()) {
+            if (auto selection = android_activity_result("modManagerResult")) {
                 mod_manager_open = false;
                 auto target = requested_profile("profile_" + *selection);
                 if (*selection == "all" || *selection == "custom") target = "mixed-all";

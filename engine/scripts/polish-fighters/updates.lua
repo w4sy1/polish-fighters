@@ -1,4 +1,4 @@
-local updates={version='0.18.31',build=10033}
+local updates={version='0.18.32',build=10042}
 local function version(text)
  local a,b,c=tostring(text or ''):match('(%d+)%.(%d+)%.(%d+)')
  if not a then return 0 end

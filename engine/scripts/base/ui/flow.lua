@@ -187,6 +187,11 @@ local function route(state, input, context)
         music.enabled, music.selected = true, nil
         speed.fast = false
         music.play("bgm/main.wma")
+        if state.session.bluetooth then
+            state.characters=require("base/ui/character_select").create({
+                mode="versus",participants=state.session.peers})
+            state.active="characters"
+        end
     elseif requested == "launch" then
         state.active = "launch"
         state.session = nil
@@ -290,6 +295,8 @@ local function route(state, input, context)
         state.active = "title"
         if title.latch_input then title.latch_input(state.title, input)
         else state.wait_release = true end
+    elseif requested == "title" and state.session and state.session.bluetooth then
+        flow.return_to_modules(state)
     elseif requested == "title" then
         if not state.session then controls.replace_names(nil) end
         unlock.end_replay()

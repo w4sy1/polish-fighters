@@ -23,16 +23,16 @@ public final class OpenLF2Activity extends SDLActivity {
     private LanWifiMode lanWifi;
     private File stagedScripts;
     private volatile boolean openAndroidTools;
-    private volatile boolean openBluetooth;
     private static final int MOD_MANAGER = 7302;
     private volatile String modManagerResult;
     @Override protected void main() {
         GameDiagnostics.write(this, "launch-last.txt", "Native engine launch\n" + android.os.Build.VERSION.RELEASE);
         takeAndroidToolsRequest(); takeBluetoothRequest(); // Discard requests left behind by an interrupted game.
+        // Bluetooth opens another SDL activity in the same process after pairing.
+        SDLActivity.nativeSetenv("SDL_ANDROID_ALLOW_RECREATE_ACTIVITY", "1");
         exportDiscordWebhookUrl();
         int result = SDLActivity.nativeRunMain(getMainSharedObject(), getMainFunction(), getArguments());
         openAndroidTools = result == 0 && takeAndroidToolsRequest();
-        openBluetooth = result == 0 && takeBluetoothRequest();
         if (result != 0) GameDiagnostics.write(this, "native-return.txt", "Native engine exit code: " + result);
     }
 
@@ -64,8 +64,22 @@ public final class OpenLF2Activity extends SDLActivity {
         });
     }
 
+    private final GameBluetooth gameBluetooth = new GameBluetooth(this);
+
+    public String gameBluetooth(String command) {
+        if ("status".equals(command)) return gameBluetooth.result();
+        runOnUiThread(() -> gameBluetooth.command(command));
+        return "";
+    }
+
+    @Override public void onRequestPermissionsResult(int request, String[] permissions, int[] results) {
+        super.onRequestPermissionsResult(request, permissions, results);
+        gameBluetooth.permissionResult(request, results);
+    }
+
     @Override protected void onActivityResult(int requestCode, int resultCode, Intent data) {
         super.onActivityResult(requestCode, resultCode, data);
+        gameBluetooth.activityResult(requestCode, resultCode);
         if (requestCode != MOD_MANAGER) return;
         String profile = resultCode == RESULT_OK && data != null
             ? data.getStringExtra(AndroidModsActivity.SELECTED_PROFILE) : null;
@@ -176,16 +190,15 @@ public final class OpenLF2Activity extends SDLActivity {
     }
 
     @Override protected void onDestroy() {
+        gameBluetooth.close();
         if (lanWifi != null) lanWifi.pause();
         BluetoothSession.closeCurrent();
         super.onDestroy();
         if (isFinishing() && openAndroidTools) {
             startActivity(new Intent(this, BluetoothLobbyActivity.class));
         }
-        if (isFinishing() && openBluetooth) {
-            startActivity(new Intent(this, BluetoothPairingActivity.class));
-        }
     }
+
     /**
      * The Back key is the game's Esc. When no SDL view holds focus (for example right after
      * the account screen stops text input) Android used to finish the activity instead,

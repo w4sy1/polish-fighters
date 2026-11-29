@@ -517,9 +517,10 @@ if __name__ == '__main__':
     args = parser.parse_args()
     service = Service(args.database)
     relay = None
-    if args.relay_port:
+    if args.relay_port is not None:
         from room_relay import RelayServer
         relay = RelayServer(('127.0.0.1', args.relay_port), service)
+        service.relay = {'host': relay.server_address[0], 'port': relay.server_address[1]}
         threading.Thread(target=relay.serve_forever, daemon=True).start()
     server = ThreadingHTTPServer(('127.0.0.1', args.port), handler(service))
     server.daemon_threads = True

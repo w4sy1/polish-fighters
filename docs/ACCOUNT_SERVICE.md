@@ -41,6 +41,8 @@ serwer nie wykonuje połączeń do wskazanego adresu.
 ## Przekaźnik istniejącego protokołu TCP
 
 Opcja `--relay-port 8766` uruchamia obok API lokalny przekaźnik `room_relay.py`.
+API zwraca jego adres loopback i faktyczny port w odpowiedzi na żądanie biletu.
+Bez tego parametru lokalne API działa bez przekaźnika.
 Obsługuje pary kanałów host/join, bilety jednorazowe, limit kanałów odpowiadający
 pojemności pokoju, ograniczone bufory, timeout i zamykanie po rozłączeniu.
 Nie parsuje ani nie zastępuje reguł `RoomHost`: przekazuje bajty protokołu gry.

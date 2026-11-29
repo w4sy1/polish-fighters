@@ -19,7 +19,10 @@ if ((Get-FileHash -LiteralPath $Installer -Algorithm SHA256).Hash.ToLowerInvaria
 }
 $build = Join-Path $engine 'build/windows/x64'
 $native = Join-Path $build 'native'
-$stage = if ($StageDirectory) { [IO.Path]::GetFullPath($StageDirectory, $projectRoot) } else { Join-Path $engine 'out/PolishFighters-Windows-x64-portable' }
+$stage = Join-Path $engine 'out/PolishFighters-Windows-x64-portable'
+if ($StageDirectory) {
+    $stage = [IO.Path]::GetFullPath([IO.Path]::Combine($projectRoot, $StageDirectory))
+}
 $legacyLaunchers = @(Get-ChildItem -LiteralPath $stage -File -ErrorAction SilentlyContinue |
     Where-Object { $_.Extension -in '.cmd', '.bat' -or ($_.Extension -eq '.exe' -and $_.Name -ne 'LittleFighters.exe') })
 if ($legacyLaunchers.Count) {
@@ -33,6 +36,8 @@ $env:PATH = "$venv;$env:PATH"
 $env:CONAN_HOME = Join-Path $engine 'build/conan-home'
 function Invoke-Logged {
     param([string]$Program, [string[]]$Arguments, [string]$Log)
+    # Windows PowerShell 5.1 wraps native stderr as PowerShell errors.
+    $ErrorActionPreference = 'Continue'
     & $Program @Arguments 2>&1 | Tee-Object -FilePath (Join-Path $report $Log)
     if ($LASTEXITCODE -ne 0) { throw "$Program failed; see $Log." }
 }
@@ -81,8 +86,9 @@ try {
         '--key', 'ffmpeg', '--key', 'ffmpeg-notes', '--key', 'sdl3', '--key', 'sdl3-ttf',
         '--key', 'freetype', '--key', 'luajit', '--key', 'zlib', '--key', 'bzip2',
         '--key', 'openssl', '--key', 'libcurl') 'licenses.log'
+    $stagePrefix = $stage.TrimEnd('\', '/') + [IO.Path]::DirectorySeparatorChar
     $files = Get-ChildItem -LiteralPath $stage -Recurse -File | ForEach-Object {
-        [pscustomobject]@{ path = [IO.Path]::GetRelativePath($stage, $_.FullName); bytes = $_.Length;
+        [pscustomobject]@{ path = $_.FullName.Substring($stagePrefix.Length); bytes = $_.Length;
             sha256 = (Get-FileHash -LiteralPath $_.FullName -Algorithm SHA256).Hash.ToLowerInvariant() }
     }
     $files | ConvertTo-Json -Depth 3 | Set-Content -LiteralPath (Join-Path $report 'portable-files.json') -Encoding utf8

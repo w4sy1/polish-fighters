@@ -101,6 +101,8 @@ struct ResourceBridge {
             pending_network = std::string{};
             if (operation == "profile") {
                 pending_network = data.network_profile();
+            } else if (operation == "bluetooth") {
+                pending_network = data.bluetooth(value);
             } else if (operation == "addresses") {
                 // Space-separated IPv4 list for the LAN lobby; empty when none is known.
                 std::string joined;
