@@ -9,8 +9,8 @@
 -- full design and docs/CRASH-REPORTER-1.1-2026-11-22.md for the unrelated, still-direct-to-Discord
 -- automatic crash reporter.
 --
--- Not implemented in this version (documented rather than faked): an optional screenshot
--- attachment and uploading real diagnostic log excerpts -- see the "Not implemented" note in
+-- A manual Stage-related report includes only the last bounded Stage telemetry snapshot.
+-- Not implemented: an optional screenshot attachment or uploading arbitrary diagnostic logs -- see the note in
 -- that doc. The server still always receives platform/version/module, which need no consent.
 local navigation = require('base/ui/navigation')
 local controls = require('base/ui/controls')
@@ -75,6 +75,17 @@ end
 
 local FIELD_LIMIT = {nick = 24, title = 120, description = 1800, steps = 1200}
 
+-- Only known Stage-related categories include the last match snapshot. User explicitly
+-- submits the report; no log files, controller identifiers, names or account data are attached.
+function screen.stage_logs(category, doc)
+ if category ~= 3 and category ~= 4 and category ~= 6 and category ~= 7 then return '' end
+ local last = type(doc) == 'table' and doc.polish_fighters_last_stage
+ if type(last) ~= 'table' or type(last.details) ~= 'string' then return '' end
+ local profile = tostring(last.profile or 'unknown'):match('^[%w_%-]+$') or 'unknown'
+ return ('Last Stage snapshot (profile=' .. profile:sub(1,40) .. ', frame=' ..
+  tostring(tonumber(last.frame) or -1) .. ')\n' .. last.details):sub(1, 2000)
+end
+
 function screen.activate(state, id, context)
  local s = state.hub_bug_report
  if not s then return end
@@ -100,12 +111,13 @@ function screen.activate(state, id, context)
   local description = s.description:match('^%s*(.-)%s*$')
   if title == '' then s.message = 'Wpisz tytuł zgłoszenia przed wysłaniem.'; return end
   if description == '' then s.message = 'Opisz krótko błąd przed wysłaniem.'; return end
+  local ok, settings = pcall(engine.read_settings)
   local payload, problem = engine.json_encode({
    category = CATEGORIES[s.category], title = title, description = description,
    steps = s.steps:match('^%s*(.-)%s*$'), player = s.nick:match('^%s*(.-)%s*$'),
    platform = state.hub_android and 'android' or 'windows',
    version = require('polish-fighters/updates').version, module = tostring(catalog.profile_id or ''),
-   client_ref = s.client_ref,
+   client_ref = s.client_ref, logs = screen.stage_logs(s.category, ok and settings or nil),
   })
   if not payload then s.status = 'error'; s.message = tostring(problem or 'Nie udało się zakodować zgłoszenia.'); return end
   local started, issue = engine.report_bug('start', api_endpoint(s.endpoint), payload)

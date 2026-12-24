@@ -152,6 +152,7 @@ final class GameDiagnostics {
             manager.getMemoryInfo(memory);
             text.append("\nAvailable RAM MiB: ").append(memory.availMem / (1024 * 1024));
         } catch (Exception ignored) { /* Optional metadata. */ }
+        if (state.has("stage_details")) text.append("\n").append(state.optString("stage_details"));
         return redact(text.toString());
     }
     private static void appendTail(StringBuilder text, File file, String name) {
@@ -188,7 +189,7 @@ final class GameDiagnostics {
             }
             String source = new String(bytes, StandardCharsets.UTF_8);
             JSONObject document = new JSONObject(source);
-            for (String key : new String[]{"polish_fighters_last_crash", "polish_fighters_last_session"}) {
+            for (String key : new String[]{"polish_fighters_last_crash", "polish_fighters_last_session", "polish_fighters_last_stage"}) {
                 JSONObject value = document.optJSONObject(key);
                 if (value != null) text.append("\n\n").append(key).append("\n").append(value.toString(2));
             }
