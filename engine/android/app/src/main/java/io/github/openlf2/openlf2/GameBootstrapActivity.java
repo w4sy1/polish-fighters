@@ -45,7 +45,6 @@ public final class GameBootstrapActivity extends Activity {
     @Override protected void onCreate(Bundle savedState) {
         super.onCreate(savedState);
         GameDiagnostics.install(this);
-        CrashReporter.maybeReportPreviousCrash(this);
         setContentView(R.layout.activity_game_bootstrap);
         status = findViewById(R.id.pf_status);
         progress = findViewById(R.id.pf_progress);
@@ -87,6 +86,8 @@ public final class GameBootstrapActivity extends Activity {
                 });
             } catch (Exception error) {
                 android.util.Log.e("OpenLF2", "Game preparation failed", error);
+                CrashReporter.record(this, "Game preparation failed", "", error.toString(),
+                    android.util.Log.getStackTraceString(error), false);
                 runOnUiThread(() -> {
                     if (isFinishing() || isDestroyed()) return;
                     progress.setIndeterminate(false);

@@ -118,7 +118,7 @@ local function diagnostic_context()
     for slot, value in pairs(match and match.items or {}) do
         objects = objects + 1
         if type(slot)=="number" and slot>=0 and slot<8 then
-            fighters[#fighters+1]={slot=slot,id=value.record and value.record.id}
+            fighters[#fighters+1]={slot=slot,id=value.record and value.record.id,name=value.record and value.record.name}
         end
     end
     table.sort(fighters,function(a,b) return a.slot<b.slot end)

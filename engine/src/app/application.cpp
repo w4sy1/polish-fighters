@@ -1590,6 +1590,10 @@ Result<void> run(const Configuration& config, std::optional<ProfileRequest>& pro
                 }
                 continue;
             }
+            if (action == "show_game_diagnostics") {
+                (void)call_android_activity("showGameDiagnostics");
+                continue;
+            }
             if (action == "check_android_update") {
                 if (!call_android_activity("checkGameUpdate")) std::cerr << "Could not open Android update screen\n";
                 continue;
@@ -1678,7 +1682,14 @@ Result<void> run(const Configuration& config, std::optional<ProfileRequest>& pro
 int run_application(std::span<const std::string> arguments, const std::filesystem::path& directory) {
     try {
         auto config = configuration(arguments, directory);
-        if (!config) { std::cerr << config.error().message << '\n'; return 1; }
+        if (!config) {
+            std::cerr << config.error().message << '\n';
+#ifdef __ANDROID__
+            const auto report = std::string("\n") + config.error().message;
+            (void)call_android_activity("recordEngineFailure", report.c_str());
+#endif
+            return 1;
+        }
         if (config->help) {
             std::cout << "openlf2 [--installer PATH] [--scripts DIR] [--mod DIR] [--headless] [--jit|--no-jit]\n"
                          "        [--preview-backgrounds] [--preview-ending] [--input-trace FRAMES] [--seed MS]\n"
@@ -1735,6 +1746,20 @@ int run_application(std::span<const std::string> arguments, const std::filesyste
                 const auto failed = requested_directory.empty() ? "lf2-classic" : requested_directory;
                 if (previous_mods) std::cerr << "Profile " << failed << ": ";
                 std::cerr << result.error().message << '\n';
+#ifdef __ANDROID__
+                // A handled runtime failure can switch back to LF2 without terminating Android.
+                // Report before the old profile or its Lua context is replaced.
+                auto diagnostic_profile = failed;
+                if (requested_directory.empty()) {
+                    for (auto mod = config->mods.rbegin(); mod != config->mods.rend(); ++mod) {
+                        if (mod->filename() == "bluetooth-room") continue;
+                        diagnostic_profile = mod->filename().string();
+                        break;
+                    }
+                }
+                const auto report = diagnostic_profile + "\n" + result.error().message;
+                (void)call_android_activity("recordEngineFailure", report.c_str());
+#endif
                 if (!previous_mods) return 1;
                 config->mods = std::move(*previous_mods);
                 previous_mods.reset();
@@ -1762,6 +1787,10 @@ int run_application(std::span<const std::string> arguments, const std::filesyste
         return 0;
     } catch (const std::exception& error) {
         std::cerr << "Application failure: " << error.what() << '\n';
+#ifdef __ANDROID__
+        const auto report = std::string("\n") + error.what();
+        (void)call_android_activity("recordEngineFailure", report.c_str());
+#endif
         return 1;
     }
 }

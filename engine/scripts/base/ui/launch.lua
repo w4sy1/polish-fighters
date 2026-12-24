@@ -660,7 +660,9 @@ end
 
 function screen.update(state, flow_input, context)
     if state.page=='diagnostics' then
-        if require('base/ui/diagnostics').update(state.diagnostics,flow_input)=='back' then state.page='menu' end
+        local result=require('base/ui/diagnostics').update(state.diagnostics,flow_input)
+        if result=='back' then state.page='menu'
+        elseif result=='logcat' then context.action('show_game_diagnostics') end
         return
     end
     if state.page=='hud' then

@@ -79,7 +79,7 @@ return function(base)
    local opened,problem=hub.open_android_tools(context)
    if not opened then state.hub_note=locale.text('save_error')..tostring(problem) end
   elseif id=='training' then context.action(id)
-  elseif id=='diagnostics' then state.page='diagnostics';state.diagnostics=require('base/ui/diagnostics').create()
+  elseif id=='diagnostics' then state.page='diagnostics';state.diagnostics=require('base/ui/diagnostics').create(state.hub_android)
   elseif id=='unavailable' then state.hub_note=locale.text('offline')
   elseif id=='account' then online.open(state)
   elseif id=='mods' then state.hub_catalog_notice=nil;mods.open(state,context)
@@ -346,12 +346,10 @@ return function(base)
    if not version or version=='' then version=require('polish-fighters/updates').version end
    text(context,'ZAINSTALOWANA WERSJA '..version,397,252,variants.yellow,'center')
   elseif state.hub_mode=='credits_info' then
-   -- Row (Wstecz) occupies y=207..230 (layout.box, 1 row); the credits text sits
-   -- well below it so the two don't overlap.
-   text(context,locale.text('credit_author'),397,280,variants.white,'center')
-   text(context,locale.text('credit_text'),397,306,variants.white,'center')
-   text(context,locale.text('credit_packs'),397,332,variants.white,'center')
-   text(context,locale.text('credit_authors'),397,358,variants.white,'center')
+   -- Same menu, font and colors; text only, below the existing Back row.
+   for index=1,12 do
+    text(context,locale.text('credit_line_'..index),397,247+(index-1)*19,variants.white,'center')
+   end
   elseif state.hub_mode=='online' then text(context,locale.text('offline'),397,416,variants.yellow,'center')
   elseif state.hub_mode=='library' then text(context,locale.text('absent_turbo'),397,479,variants.yellow,'center')
   elseif state.hub_mode=='status' then text(context,locale.text('audit_note'),397,479,variants.yellow,'center')

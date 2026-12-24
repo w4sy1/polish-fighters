@@ -1,59 +1,57 @@
 package io.github.openlf2.openlf2;
 
 import static org.junit.Assert.*;
+import android.content.Context;
+import java.io.File;
+import java.nio.charset.StandardCharsets;
+import org.json.JSONObject;
 import org.junit.Test;
+import org.junit.runner.RunWith;
+import org.robolectric.RobolectricTestRunner;
+import org.robolectric.RuntimeEnvironment;
+import org.robolectric.annotation.Config;
 
-/**
- * Pure-logic tests for {@link CrashReporter}: no Activity, no dialog, no network -- exactly
- * the part of this feature that does not need a real device or a real webhook to verify.
- */
+@RunWith(RobolectricTestRunner.class)
+@Config(sdk=28)
 public class CrashReporterTest {
-    @Test public void sameCrashTwiceHasTheSameSignature() {
-        String first = CrashReporter.signature("SIGSEGV at 0x7ffabc12\nmore detail");
-        String again = CrashReporter.signature("SIGSEGV at 0x7ffabc12\nunrelated other detail");
-        assertEquals(first, again);
+    @Test public void payloadIncludesStageAndRedactsSecretsWithinServerLimits() throws Exception {
+        String huge = new String(new char[3000]).replace("\0", "漢");
+        JSONObject data = CrashReporter.payload("Engine failure", "dragon-ball-super",
+            "assertion token=private", "stage: 1\nFighter: Goku Ultra Instinct",
+            "Bearer hidden\n" + huge, "0.18.32", "auto-test-123");
+        assertEquals("dragon-ball-super", data.getString("module"));
+        assertTrue(data.getString("description").contains("stage: 1"));
+        assertTrue(data.getString("description").contains("Goku Ultra Instinct"));
+        assertFalse(data.toString().contains("private"));
+        assertFalse(data.toString().contains("hidden"));
+        assertTrue(data.toString().getBytes(StandardCharsets.UTF_8).length <= 7900);
+        assertEquals("auto-test-123", data.getString("client_ref"));
     }
 
-    @Test public void addressesAreNormalizedSoAslrDoesNotDefeatTheLoopGuard() {
-        String a = CrashReporter.signature("SIGSEGV at 0x1111");
-        String b = CrashReporter.signature("SIGSEGV at 0x2222");
-        assertEquals(a, b);
-        assertTrue(a.contains("0xADDR"));
+    @Test public void errorIsDurableBeforeNetworkAndRepeatedEventIsDeduplicated() {
+        Context context = RuntimeEnvironment.getApplication();
+        assertFalse(CrashReporter.enabled(context));
+        assertTrue(CrashReporter.record(context, "Engine failure", "dragon-ball-super",
+            "test crash", "stack", false));
+        assertTrue(CrashReporter.record(context, "Engine failure", "dragon-ball-super",
+            "test crash", "stack", false));
+        File outbox = new File(context.getFilesDir(), "diagnostics/outbox");
+        assertEquals(1, outbox.listFiles((dir, name) -> name.endsWith(".json")).length);
+        assertTrue(new File(context.getFilesDir(), "diagnostics/engine-last.txt").isFile());
+        CrashReporter.setEnabled(context, false);
+        assertEquals(0, outbox.listFiles((dir, name) -> name.endsWith(".json")).length);
+        assertTrue(CrashReporter.record(context, "Engine failure", "dragon-ball-super",
+            "another error", "stack", false));
+        assertEquals(0, outbox.listFiles((dir, name) -> name.endsWith(".json")).length);
+        assertTrue(new File(context.getFilesDir(), "diagnostics/engine-last.txt").isFile());
     }
 
-    @Test public void differentSignalsHaveDifferentSignatures() {
-        String segv = CrashReporter.signature("SIGSEGV at 0x1");
-        String abrt = CrashReporter.signature("SIGABRT");
-        assertNotEquals(segv, abrt);
-    }
-
-    @Test public void identicalSignatureIsSuppressedButAnyChangeIsNot() {
-        String signature = CrashReporter.signature("SIGSEGV at 0x1");
-        assertFalse(CrashReporter.shouldSend(signature, signature));
-        assertTrue(CrashReporter.shouldSend("", signature));
-        assertTrue(CrashReporter.shouldSend(CrashReporter.signature("SIGABRT"), signature));
-    }
-
-    @Test public void contentIsRedactedAndCapped() {
-        String message = CrashReporter.content("header",
-            "token: private " + new String(new char[3000]).replace('\0', 'x'));
-        assertFalse(message.contains("private"));
-        assertTrue(message.length() <= 2000);
-        assertTrue(message.contains("obciete"));
-    }
-
-    @Test public void shortContentIsNotTruncated() {
-        String message = CrashReporter.content("header", "short crash text");
-        assertTrue(message.contains("short crash text"));
-        assertFalse(message.contains("obciete"));
-    }
-
-    @Test public void onlyRealDiscordWebhookUrlsAreAccepted() {
-        assertTrue(CrashReporter.isDiscordWebhookUrl("https://discord.com/api/webhooks/1/token"));
-        assertTrue(CrashReporter.isDiscordWebhookUrl("https://discordapp.com/api/webhooks/1/token"));
-        assertFalse(CrashReporter.isDiscordWebhookUrl(null));
-        assertFalse(CrashReporter.isDiscordWebhookUrl(""));
-        assertFalse(CrashReporter.isDiscordWebhookUrl("http://discord.com/api/webhooks/1/token"));
-        assertFalse(CrashReporter.isDiscordWebhookUrl("https://evil.example/api/webhooks/1/token"));
+    @Test public void onlyPrimaryGameLogcatErrorsTriggerReports() {
+        assertTrue(AppLogcat.isGameError("12-24 16:00:00.001 123 456 E OpenLF2: Engine error"));
+        assertTrue(AppLogcat.isGameError("12-24 16:00:00.001 123 456 E SDL     : Audio failed"));
+        assertFalse(AppLogcat.isGameError("12-24 16:00:00.001 123 456 W OpenLF2: warning"));
+        assertFalse(AppLogcat.isGameError("12-24 16:00:00.001 123 456 E OpenLF2: Game preparation failed"));
+        assertFalse(AppLogcat.isGameError("12-24 16:00:00.001 123 456 E OpenLF2:    at Example.method"));
+        assertFalse(AppLogcat.isGameError("12-24 16:00:00.001 123 456 E AndroidRuntime: Fatal exception"));
     }
 }
