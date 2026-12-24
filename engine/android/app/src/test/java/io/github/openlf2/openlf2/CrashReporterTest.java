@@ -28,6 +28,17 @@ public class CrashReporterTest {
         assertEquals("auto-test-123", data.getString("client_ref"));
     }
 
+    @Test public void missingSoundIsReportedAsAudioNotCrash() throws Exception {
+        String reason = "Missing sound (skipped, game continued): sprite/kanba/resultofmytraining!.wav";
+        JSONObject data = CrashReporter.payload(CrashReporter.AUDIO_WARNING_KIND, "dragon-ball-super",
+            reason, "stage: 0", reason, "0.18.32", "auto-test-sound");
+        assertEquals("Dźwięk i muzyka", data.getString("category"));
+        assertEquals(CrashReporter.AUDIO_WARNING_KIND, AppLogcat.reportKind(reason));
+        assertEquals("Game logcat error", AppLogcat.reportKind("other SDL error"));
+        assertTrue(data.getString("description").contains("resultofmytraining!.wav"));
+        assertTrue(data.getString("description").contains("game continued"));
+    }
+
     @Test public void errorIsDurableBeforeNetworkAndRepeatedEventIsDeduplicated() {
         Context context = RuntimeEnvironment.getApplication();
         assertFalse(CrashReporter.enabled(context));

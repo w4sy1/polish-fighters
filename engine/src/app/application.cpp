@@ -1657,6 +1657,22 @@ Result<void> run(const Configuration& config, std::optional<ProfileRequest>& pro
         auto music = platform->music(frame->music);
         if (!music) return std::unexpected(music.error());
         auto played = platform->play(frame->sounds);
+        for (const auto& warning : platform->take_sound_warnings()) {
+            std::cerr << warning << '\n';
+#ifdef __ANDROID__
+            // Report the recovered audio error without setting the fatal-engine flag.
+            std::string module = "lf2-classic";
+            for (auto mod = config.mods.rbegin(); mod != config.mods.rend(); ++mod) {
+                const auto name = mod->filename().string();
+                if (name == "bluetooth-room" || name == "polish-fighters") continue;
+                module = name;
+                break;
+            }
+            const auto report = module + "\n" + warning;
+            if (!call_android_activity("recordEngineAudioWarning", report.c_str()))
+                SDL_LogError(SDL_LOG_CATEGORY_APPLICATION, "%s", warning.c_str());
+#endif
+        }
         if (!played) return std::unexpected(played.error());
         auto rumbled = platform->rumble(frame->rumbles);
         if (!rumbled) return std::unexpected(rumbled.error());

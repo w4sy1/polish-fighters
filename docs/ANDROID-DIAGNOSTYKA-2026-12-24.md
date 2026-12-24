@@ -80,3 +80,26 @@ Dodatkowe źródła przypisania:
    LF2/DBS, powrót do menu, sterowanie, tryby i zachowanie zapisów.
 5. Użyj testowego kanału Discord przed produkcyjnym wdrożeniem.
    Żadnego prawdziwego raportu nie wysyłano w trakcie tej zmiany.
+
+## PF-BUG-000002 — brakujący efekt dźwiękowy DBS
+
+Raport z telefonu potwierdził przyczynę: `sprite/kanba/resultofmytraining!.wav`.
+Dotychczasowy importer pomijał pliki i odwołania zawierające znak `!`, mimo
+że taki znak jest dozwolony w nazwie źródłowej. Lokalnie przetestowano
+poprawkę konwertera Python: zachowuje oryginalne bajty, nadaje bezpieczny
+alias numeryczny i wykazuje brak pliku. Zapis pliku konwertera do repo został
+zablokowany przez kontrolę publikacji jego istniejącej stałej kodowania;
+integracja tej poprawki pozostaje osobnym krokiem. Adapter importu na
+Androidzie obsługuje alias z wykrzyknikiem.
+
+Silnik w rozgrywce pomija nieistniejący efekt, kontynuuje kolejne dźwięki
+i zgłasza go raz na załadowany profil. Android raportuje przez istniejącą
+kolejkę ze zgodą użytkownika, w kategorii „Dźwięk i muzyka”, z oznaczeniem
+kontynuowania gry. Nie jest to awaria i nie ustawia flagi awarii silnika.
+Błędy innych zasobów, dekodowania WAV, odczytu i urządzenia audio nie są
+maskowane. Tryb headless pozostaje ścisłym audytem brakujących zasobów.
+
+Istniejąca paczka DBS nie zawiera tego oryginalnego nagrania. Aktualizacja
+APK umożliwi rozgrywkę bez niego; odzyskanie dźwięku wymaga ponownego
+importu z oryginalnego, dostępnego użytkownikowi źródła i osobnego wydania
+paczki. Nie wstawiono zastępczego dźwięku ani nie zmieniono manifestów modów.

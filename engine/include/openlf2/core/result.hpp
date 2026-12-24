@@ -10,7 +10,7 @@
 
 namespace openlf2 {
 using Bytes = std::vector<char>;
-enum class ErrorCode { io, format, unsupported, dependency, script, platform, limit };
+enum class ErrorCode { io, format, unsupported, dependency, script, platform, limit, not_found };
 struct Error {
     ErrorCode code;
     std::string message;

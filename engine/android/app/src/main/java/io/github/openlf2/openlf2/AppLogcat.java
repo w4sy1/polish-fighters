@@ -41,6 +41,11 @@ final class AppLogcat {
             && !line.matches("^.*: +(?:at |Caused by:|\\.\\.\\. ).*");
     }
 
+    static String reportKind(String reason) {
+        return reason.startsWith("Missing sound (skipped, game continued):")
+            ? CrashReporter.AUDIO_WARNING_KIND : "Game logcat error";
+    }
+
     static synchronized void start(Context context) {
         if (started) return;
         started = true;
@@ -67,7 +72,7 @@ final class AppLogcat {
                         // OS warnings or preparation failures already explicitly reported.
                         if (isGameError(line)) {
                             String reason = line.substring(line.indexOf(": ", line.indexOf(" E ")) + 2);
-                            CrashReporter.record(app, "Game logcat error", "", reason, reason, false);
+                            CrashReporter.record(app, reportKind(reason), "", reason, reason, false);
                         }
                     }
                 }
