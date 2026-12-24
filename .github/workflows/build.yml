@@ -1,4 +1,5 @@
 name: Polish Fighters builds
+run-name: Android diagnostic verification (isolated branch)
 on:
   workflow_dispatch:
   push:
