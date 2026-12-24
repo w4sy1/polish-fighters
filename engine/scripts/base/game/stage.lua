@@ -243,6 +243,54 @@ local function start_phase(state, run)
     end
 end
 
+-- Read-only Stage telemetry. Numeric state only, no input history or personal data.
+-- Keep the output bounded so it can also accompany a manual Discord report.
+function stage.diagnostics(state, run)
+    local function n(value)
+        if type(value) ~= "number" or value ~= value or math.abs(value) == math.huge then return "?" end
+        return tostring(math.floor(value))
+    end
+    local function flag(value) return value and "1" or "0" end
+    local alive, enemies, remaining = 0, 0, 0
+    local actors, omitted = {}, 0
+    for slot = 0, constants.item_slots - 1 do
+        local value = state.items[slot]
+        if value and value.record.kind == record_kinds.character then
+            if slot >= constants.first_spawned_slot and value.team == constants.teams.enemies then
+                enemies = enemies + 1
+                if value.hp > 0 then alive = alive + 1 end
+            end
+            if #actors < 10 then
+                local frame = value.record.frames and value.record.frames[value.frame]
+                actors[#actors + 1] = "s" .. slot .. " id=" .. n(value.record.id) .. " t=" .. n(value.team)
+                    .. " hp=" .. n(value.hp) .. " f=" .. n(value.frame) .. " blink=" .. n(value.blink)
+                    .. " x=" .. n(value.x_int) .. " z=" .. n(value.z_int) .. " vx=" .. n(value.vx)
+                    .. " right=" .. flag(value.keys and value.keys.right) .. " block=" .. flag(value.blocked_right)
+                    .. " hit=" .. flag(value.hit_this_frame) .. " human=" .. flag(value.human)
+                    .. " state=" .. n(frame and frame.state) .. " bdy=" .. n(frame and #frame.bodies)
+                    .. " itr=" .. n(frame and #frame.interactions) .. " armor=" .. n(value.armor)
+            else omitted = omitted + 1 end
+        end
+    end
+    for _, wave in pairs(run.runtime[run.phase] or {}) do
+        remaining = remaining + math.max(0, (wave.total or 0) - (wave.count or 0))
+    end
+    local loaded = lists[run.source_path or require("base/game/catalog").stage_path]
+    local data = loaded and loaded[run.id]
+    local phase = data and data.phases[run.phase]
+    local lines = {
+        "Stage=" .. n(run.id) .. " phase=" .. n(run.phase) .. " frame=" .. n(state.frame_number)
+            .. " map=" .. n(state.background_row) .. " width=" .. n(state.stage.width)
+            .. " bound=" .. n(state.stage_bound) .. " exit=" .. n(phase and phase.bound) .. " camera=" .. n(state.camera) .. " limit=" .. n(state.camera_limit),
+        "go=" .. n(run.go) .. " cleared=" .. n(run.phase_done) .. " last=" .. n(run.last_phase)
+            .. " shutter=" .. n(run.shutter) .. " boss=" .. n(run.boss_alive)
+            .. " enemies=" .. enemies .. " alive=" .. alive .. " unspawned=" .. remaining,
+    }
+    for _, line in ipairs(actors) do lines[#lines + 1] = line end
+    if omitted > 0 then lines[#lines + 1] = "Other characters: " .. omitted end
+    return table.concat(lines, "\n"):sub(1, 2000)
+end
+
 function stage.update(state, run)
     local display = {}
     run.marked = {}
