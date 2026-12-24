@@ -384,7 +384,9 @@ function stage.update(state, run)
         else
             local next_exists = stage_list(run.source_path)[run.id + 1] ~= nil
             if run.id % 10 ~= 9 and next_exists then
-                local bound = phase_data(run, run.phase).bound
+                -- The camera clamps player x to the map width. Imported stages can
+                -- declare an exit beyond it; require the last reachable point instead.
+                local bound = math.min(phase_data(run, run.phase).bound, state.stage.width or constants.screen.width)
                 local all_done = true
                 for index = 0, constants.first_spawned_slot - 1 do
                     local value = state.items[index]
