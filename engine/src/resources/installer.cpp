@@ -269,7 +269,7 @@ Result<Bytes> InstallerArchive::read(std::string_view path) const {
     auto normalized = virtual_path(path);
     if (!normalized) return std::unexpected(normalized.error());
     const auto entry = entries_.find(*normalized);
-    if (entry == entries_.end()) return fail(ErrorCode::io, "installer resource missing: " + *normalized);
+    if (entry == entries_.end()) return fail(ErrorCode::not_found, "installer resource missing: " + *normalized);
     const auto& location = entry->second;
     const BinaryView view(bytes_);
     auto result = decompressor_.decode(location.method,

@@ -54,6 +54,18 @@ public final class OpenLF2Activity extends SDLActivity {
         } catch (RuntimeException ignored) { /* Diagnostics cannot stop the original recovery. */ }
     }
 
+    /** Report an absent optional sound without marking the running engine as crashed. */
+    public void recordEngineAudioWarning(String message) {
+        try {
+            int newline = message.indexOf('\n');
+            String module = newline < 0 ? "" : message.substring(0, newline);
+            String reason = newline < 0 ? message : message.substring(newline + 1);
+            AppLogcat.append("Engine audio warning [" + module + "]: " + reason);
+            AppLogcat.flush(this);
+            CrashReporter.record(this, CrashReporter.AUDIO_WARNING_KIND, module, reason, reason, false);
+        } catch (RuntimeException ignored) { /* Diagnostics cannot stop a running fight. */ }
+    }
+
     /** Reuses the existing diagnostics dialog; the main game menu is unchanged. */
     public void showGameDiagnostics() {
         runOnUiThread(() -> {

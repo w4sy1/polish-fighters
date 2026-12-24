@@ -2,6 +2,7 @@
 // Copyright (c) 2026 OpenLF2 contributors
 
 #include "openlf2/ports/platform.hpp"
+#include "openlf2/detail/sound_recovery.hpp"
 #include "openlf2/detail/sdl/frame_upscaler.hpp"
 #include "openlf2/detail/sdl/haptics.hpp"
 #include "openlf2/detail/sdl/setup_screen.hpp"
@@ -310,6 +311,7 @@ public:
         scaled_voices_.clear();
         scaled_voice_bytes_ = 0;
         voices_.clear();
+        sound_recovery_.reset();
         track_.reset();
         music_resource_.clear();
         music_running_ = false;
@@ -356,7 +358,7 @@ public:
     }
     Result<void> play(std::span<const SoundCommand> sounds) override {
         if (!audio_) return {};
-        for (const auto& sound : sounds) {
+        return sound_recovery_.play(sounds, [this](const SoundCommand& sound) -> Result<void> {
             auto voice = voices_.find(sound.resource);
             if (voice == voices_.end()) {
                 auto loaded = load_voice(sound.resource);
@@ -373,9 +375,10 @@ public:
                 !SDL_PutAudioStreamData(stream, samples.data(), static_cast<int>(samples.size_bytes()))) {
                 return error();
             }
-        }
-        return {};
+            return {};
+        });
     }
+    std::vector<std::string> take_sound_warnings() override { return sound_recovery_.take_warnings(); }
     Result<void> rumble(std::span<const RumbleCommand> commands) override {
         constexpr Uint32 duration_ms = 150;
         for (const auto& command : commands) {
@@ -1312,6 +1315,7 @@ private:
     // Voices are destroyed before the device closes (members are destroyed in reverse order).
     std::unique_ptr<CloseAudioDevice> audio_;
     std::map<std::string, Voice, std::less<>> voices_;
+    detail::SoundRecovery sound_recovery_;
     static constexpr std::size_t max_scaled_voice_bytes = 16 * 1024 * 1024;
     static constexpr std::size_t max_scaled_voices = 64;
     // A map entry's address is stable, so cached variants can identify their
