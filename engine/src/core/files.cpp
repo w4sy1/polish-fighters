@@ -59,7 +59,10 @@ Result<std::filesystem::path> package_file(const std::filesystem::path& root,
     const auto base = std::filesystem::canonical(root, error);
     if (error) return fail(ErrorCode::io, "invalid package root: " + root.string());
     const auto file = std::filesystem::canonical(base / *normalized, error);
-    if (error) return fail(ErrorCode::io, "missing package file: " + *normalized);
+    if (error) {
+        const auto code = error == std::errc::no_such_file_or_directory ? ErrorCode::not_found : ErrorCode::io;
+        return fail(code, "missing package file: " + *normalized);
+    }
     const auto local = file.lexically_relative(base);
     if (local.empty() || local.is_absolute() || *local.begin() == "..") {
         return fail(ErrorCode::format, "package symlink escapes root: " + *normalized);

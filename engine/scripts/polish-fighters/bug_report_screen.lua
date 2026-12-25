@@ -2,15 +2,13 @@
 -- Structured bug-report form reached from the contact menu's "ZGŁOŚ BŁĄD (DISCORD)" row
 -- (hub.lua / hub_launch.lua). The player fills in a category, an optional nick, a title, a
 -- description and (optional) reproduction steps, with no account required. The native side
--- (engine.report_bug, engine/src/adapters/luajit/runtime.cpp) sends this as JSON to the account
--- server's 'bug-report' operation over the same HTTPS channel used for online play -- the
--- server alone holds the Discord webhook secret and relays the report to the team's channel,
--- returning a report number (PF-BUG-NNNNNN). See docs/BUG-REPORT-MENU-2.0-2026-11-22.md for the
--- full design and docs/CRASH-REPORTER-1.1-2026-11-22.md for the unrelated, still-direct-to-Discord
--- automatic crash reporter.
+-- (engine.report_bug, engine/src/adapters/luajit/runtime.cpp) sends JSON to the account
+-- server's bug-report operation. Android uses the same HTTPS transport as its automatic crash
+-- reports, with a separate durable manual outbox; desktop uses the account HTTP channel.
+-- The server alone holds the webhook. A positive server reply contains the PF-BUG number.
 --
--- Not implemented in this version (documented rather than faked): an optional screenshot
--- attachment and uploading real diagnostic log excerpts -- see the "Not implemented" note in
+-- A manual Stage-related report includes only the last bounded Stage telemetry snapshot.
+-- Not implemented: an optional screenshot attachment or uploading arbitrary diagnostic logs -- see the note in
 -- that doc. The server still always receives platform/version/module, which need no consent.
 local navigation = require('base/ui/navigation')
 local controls = require('base/ui/controls')
@@ -75,6 +73,17 @@ end
 
 local FIELD_LIMIT = {nick = 24, title = 120, description = 1800, steps = 1200}
 
+-- Only known Stage-related categories include the last match snapshot. User explicitly
+-- submits the report; no log files, controller identifiers, names or account data are attached.
+function screen.stage_logs(category, doc)
+ if category ~= 1 and category ~= 3 and category ~= 4 and category ~= 6 and category ~= 7 then return '' end
+ local last = type(doc) == 'table' and doc.polish_fighters_last_stage
+ if type(last) ~= 'table' or type(last.details) ~= 'string' then return '' end
+ local profile = tostring(last.profile or 'unknown'):match('^[%w_%-]+$') or 'unknown'
+ return ('Last Stage snapshot (profile=' .. profile:sub(1,40) .. ', frame=' ..
+  tostring(tonumber(last.frame) or -1) .. ')\n' .. last.details):sub(1, 2000)
+end
+
 function screen.activate(state, id, context)
  local s = state.hub_bug_report
  if not s then return end
@@ -100,12 +109,13 @@ function screen.activate(state, id, context)
   local description = s.description:match('^%s*(.-)%s*$')
   if title == '' then s.message = 'Wpisz tytuł zgłoszenia przed wysłaniem.'; return end
   if description == '' then s.message = 'Opisz krótko błąd przed wysłaniem.'; return end
+  local ok, settings = pcall(engine.read_settings)
   local payload, problem = engine.json_encode({
    category = CATEGORIES[s.category], title = title, description = description,
    steps = s.steps:match('^%s*(.-)%s*$'), player = s.nick:match('^%s*(.-)%s*$'),
    platform = state.hub_android and 'android' or 'windows',
    version = require('polish-fighters/updates').version, module = tostring(catalog.profile_id or ''),
-   client_ref = s.client_ref,
+   client_ref = s.client_ref, logs = screen.stage_logs(s.category, ok and settings or nil),
   })
   if not payload then s.status = 'error'; s.message = tostring(problem or 'Nie udało się zakodować zgłoszenia.'); return end
   local started, issue = engine.report_bug('start', api_endpoint(s.endpoint), payload)
@@ -130,6 +140,12 @@ function screen.update(state, input, context)
     s.status, s.message = 'error', 'Nieprawidłowa odpowiedź serwera.'
    elseif result.error then
     s.status, s.message = 'error', ('Błąd serwera: ' .. tostring(result.error)):sub(1, 160)
+   elseif result.queued == true and result.ok == true then
+    s.status, s.message = 'queued', 'Zapisano zgłoszenie. Wysyłka będzie ponawiana w tle.'
+    s.title, s.description, s.steps = '', '', ''
+    s.client_ref = new_client_ref()
+   elseif result.ok ~= true or type(result.report) ~= 'string' or result.report == '' then
+    s.status, s.message = 'error', 'Serwer nie potwierdził przyjęcia zgłoszenia.'
    else
     s.status, s.report = 'sent', tostring(result.report or '')
     s.message = (result.duplicate and 'To zgłoszenie zostało już wysłane wcześniej: ' or 'Zgłoszenie wysłane. Dziękujemy! Numer: ') .. s.report

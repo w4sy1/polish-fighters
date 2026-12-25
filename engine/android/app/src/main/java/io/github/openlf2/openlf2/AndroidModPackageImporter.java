@@ -257,7 +257,7 @@ final class AndroidModPackageImporter {
                 ||!lines[lines.length-3].equals(" for k,v in pairs(base.menu) do base.menu[k]=paths[v] or v end")
                 ||!lines[lines.length-2].equals(" return base")||!lines[lines.length-1].equals("end"))
             throw new IOException("Nieprawidłowy adapter dźwięków.");
-        Pattern entry=Pattern.compile(" \\[\"([a-z0-9_./-]+)\"\\]=\"mods/"+Pattern.quote(id)+"/a/[a-z0-9]+\\.wav\",");
+        Pattern entry=Pattern.compile(" \\[\"([a-z0-9_./!-]+)\"\\]=\"mods/"+Pattern.quote(id)+"/a/[a-z0-9]+\\.wav\",");
         for(int i=2;i<lines.length-5;i++) if(!entry.matcher(lines[i]).matches()) throw new IOException("Adapter zawiera nieobsługiwany kod.");
         if(!lines[lines.length-5].equals(" }")) throw new IOException("Nieprawidłowa lista dźwięków.");
     }

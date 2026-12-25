@@ -25,31 +25,75 @@ public final class OpenLF2Activity extends SDLActivity {
     private volatile boolean openAndroidTools;
     private static final int MOD_MANAGER = 7302;
     private volatile String modManagerResult;
+    private volatile boolean engineFailureRecorded;
     @Override protected void main() {
         GameDiagnostics.write(this, "launch-last.txt", "Native engine launch\n" + android.os.Build.VERSION.RELEASE);
         takeAndroidToolsRequest(); takeBluetoothRequest(); // Discard requests left behind by an interrupted game.
         // Bluetooth opens another SDL activity in the same process after pairing.
         SDLActivity.nativeSetenv("SDL_ANDROID_ALLOW_RECREATE_ACTIVITY", "1");
-        exportDiscordWebhookUrl();
+        engineFailureRecorded = false;
         int result = SDLActivity.nativeRunMain(getMainSharedObject(), getMainFunction(), getArguments());
         openAndroidTools = result == 0 && takeAndroidToolsRequest();
-        if (result != 0) GameDiagnostics.write(this, "native-return.txt", "Native engine exit code: " + result);
+        if (result != 0) {
+            String reason = "Native engine exit code: " + result;
+            GameDiagnostics.write(this, "native-return.txt", reason);
+            if (!engineFailureRecorded) CrashReporter.record(this, "Native return", "", reason, reason, true);
+        }
+        AppLogcat.flush(this);
     }
 
-    // Lets the shared native engine (engine/src/adapters/luajit/runtime.cpp -- the same code
-    // path used on desktop) read the Discord webhook URL with a plain std::getenv call, same as
-    // the automatic crash reporter already does on Windows/Linux. The URL itself still never
-    // ships in source: it comes from BuildConfig.DISCORD_WEBHOOK_URL, generated at build time
-    // from the (uncommitted) openlf2DiscordWebhookUrl Gradle property -- see build.gradle and
-    // docs/CRASH-REPORTER-1.1-2026-11-22.md.
-    private void exportDiscordWebhookUrl() {
-        final String url = BuildConfig.DISCORD_WEBHOOK_URL;
-        if (url == null || url.isEmpty()) return;
+    /** Invoked by the engine before recovering a failed package or returning from main. */
+    public void recordEngineFailure(String message) {
         try {
-            android.system.Os.setenv("OPENLF2_DISCORD_WEBHOOK_URL", url, true);
-        } catch (android.system.ErrnoException error) {
-            Log.w(TAG, "Could not export Discord webhook URL: " + error.getMessage());
-        }
+            int newline = message.indexOf('\n');
+            String module = newline < 0 ? "" : message.substring(0, newline);
+            String reason = newline < 0 ? message : message.substring(newline + 1);
+            AppLogcat.append("Engine error [" + module + "]: " + reason);
+            AppLogcat.flush(this);
+            engineFailureRecorded = CrashReporter.record(this, "Engine failure", module, reason, reason, true);
+        } catch (RuntimeException ignored) { /* Diagnostics cannot stop the original recovery. */ }
+    }
+
+    /** Report an absent optional sound without marking the running engine as crashed. */
+    public void recordEngineAudioWarning(String message) {
+        try {
+            int newline = message.indexOf('\n');
+            String module = newline < 0 ? "" : message.substring(0, newline);
+            String reason = newline < 0 ? message : message.substring(newline + 1);
+            AppLogcat.append("Engine audio warning [" + module + "]: " + reason);
+            AppLogcat.flush(this);
+            CrashReporter.record(this, CrashReporter.AUDIO_WARNING_KIND, module, reason, reason, false);
+        } catch (RuntimeException ignored) { /* Diagnostics cannot stop a running fight. */ }
+    }
+
+    /** A corrupt mod sprite is omitted only for that draw, not treated as an engine crash. */
+    public void recordEngineSpriteWarning(String message) {
+        try {
+            int newline = message.indexOf('\n');
+            String module = newline < 0 ? "" : message.substring(0, newline);
+            String reason = newline < 0 ? message : message.substring(newline + 1);
+            AppLogcat.append("Engine sprite warning [" + module + "]: " + reason);
+            AppLogcat.flush(this);
+            CrashReporter.record(this, CrashReporter.SPRITE_WARNING_KIND, module, reason, reason, false);
+        } catch (RuntimeException ignored) { /* Diagnostics cannot stop a running fight. */ }
+    }
+
+    /** The player's explicit submission uses Android's report transport, not native cURL. */
+    public String enqueueManualReport(String json) {
+        try { return ManualReports.enqueue(this, json); }
+        catch (Exception ignored) { return ""; }
+    }
+
+    public String manualReportStatus(String reference) {
+        try { return ManualReports.status(this, reference); }
+        catch (Exception ignored) { return ""; }
+    }
+
+    /** Reuses the existing diagnostics dialog; the main game menu is unchanged. */
+    public void showGameDiagnostics() {
+        runOnUiThread(() -> {
+            if (!isFinishing() && !isDestroyed()) GameDiagnostics.show(this);
+        });
     }
 
     /** Called by the SDL main thread while the game's menu is active. */
@@ -147,6 +191,8 @@ public final class OpenLF2Activity extends SDLActivity {
             throw new IllegalStateException("Could not stage Lua modules", error);
         }
         super.onCreate(savedInstanceState);
+        // Bootstrap can finish while unpacking; this activity remains visible during the game.
+        if (!isFinishing()) CrashReporter.askConsent(this);
     }
 
     private boolean usesCurrentBundle() throws IOException {

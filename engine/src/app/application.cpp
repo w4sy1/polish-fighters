@@ -677,6 +677,12 @@ public:
         if (auto value = android_activity_result("gameBluetooth", argument.c_str())) return std::move(*value);
         return fail(ErrorCode::script, "Bluetooth unavailable");
     }
+    Result<std::string> manual_report(std::string_view action, std::string_view value) const override {
+        const std::string argument(value);
+        if (auto result = android_activity_result(action == "start" ? "enqueueManualReport" : "manualReportStatus", argument.c_str());
+            result && !result->empty()) return std::move(*result);
+        return fail(ErrorCode::io, "Nie mozna zapisac lub odczytac kolejki zgloszen Androida");
+    }
 #endif
     Result<std::string> network_profile() const override { return profile_provider(); }
     Result<ScriptValue> read(ScriptData kind, std::string_view path) const override {
@@ -1590,6 +1596,10 @@ Result<void> run(const Configuration& config, std::optional<ProfileRequest>& pro
                 }
                 continue;
             }
+            if (action == "show_game_diagnostics") {
+                (void)call_android_activity("showGameDiagnostics");
+                continue;
+            }
             if (action == "check_android_update") {
                 if (!call_android_activity("checkGameUpdate")) std::cerr << "Could not open Android update screen\n";
                 continue;
@@ -1649,10 +1659,37 @@ Result<void> run(const Configuration& config, std::optional<ProfileRequest>& pro
         const bool overlapping = pipeline.active() && !draining;
         if (overlapping) simulation.start(std::move(held));
         auto presented = platform->present(frame->commands, frame->viewport);
+        for (const auto& warning : platform->take_sprite_warnings()) {
+            std::cerr << warning << '\n';
+#ifdef __ANDROID__
+            // The recovery policy is limited to these two asset namespaces.
+            const auto module = warning.find("mods/oplos/a/") != std::string::npos
+                ? "oplos" : "dragon-ball-super";
+            const auto report = std::string(module) + "\n" + warning;
+            if (!call_android_activity("recordEngineSpriteWarning", report.c_str()))
+                SDL_LogError(SDL_LOG_CATEGORY_APPLICATION, "%s", warning.c_str());
+#endif
+        }
         if (!presented) return std::unexpected(presented.error());
         auto music = platform->music(frame->music);
         if (!music) return std::unexpected(music.error());
         auto played = platform->play(frame->sounds);
+        for (const auto& warning : platform->take_sound_warnings()) {
+            std::cerr << warning << '\n';
+#ifdef __ANDROID__
+            // Report the recovered audio error without setting the fatal-engine flag.
+            std::string module = "lf2-classic";
+            for (auto mod = config.mods.rbegin(); mod != config.mods.rend(); ++mod) {
+                const auto name = mod->filename().string();
+                if (name == "bluetooth-room" || name == "polish-fighters") continue;
+                module = name;
+                break;
+            }
+            const auto report = module + "\n" + warning;
+            if (!call_android_activity("recordEngineAudioWarning", report.c_str()))
+                SDL_LogError(SDL_LOG_CATEGORY_APPLICATION, "%s", warning.c_str());
+#endif
+        }
         if (!played) return std::unexpected(played.error());
         auto rumbled = platform->rumble(frame->rumbles);
         if (!rumbled) return std::unexpected(rumbled.error());
@@ -1678,7 +1715,14 @@ Result<void> run(const Configuration& config, std::optional<ProfileRequest>& pro
 int run_application(std::span<const std::string> arguments, const std::filesystem::path& directory) {
     try {
         auto config = configuration(arguments, directory);
-        if (!config) { std::cerr << config.error().message << '\n'; return 1; }
+        if (!config) {
+            std::cerr << config.error().message << '\n';
+#ifdef __ANDROID__
+            const auto report = std::string("\n") + config.error().message;
+            (void)call_android_activity("recordEngineFailure", report.c_str());
+#endif
+            return 1;
+        }
         if (config->help) {
             std::cout << "openlf2 [--installer PATH] [--scripts DIR] [--mod DIR] [--headless] [--jit|--no-jit]\n"
                          "        [--preview-backgrounds] [--preview-ending] [--input-trace FRAMES] [--seed MS]\n"
@@ -1735,6 +1779,20 @@ int run_application(std::span<const std::string> arguments, const std::filesyste
                 const auto failed = requested_directory.empty() ? "lf2-classic" : requested_directory;
                 if (previous_mods) std::cerr << "Profile " << failed << ": ";
                 std::cerr << result.error().message << '\n';
+#ifdef __ANDROID__
+                // A handled runtime failure can switch back to LF2 without terminating Android.
+                // Report before the old profile or its Lua context is replaced.
+                auto diagnostic_profile = failed;
+                if (requested_directory.empty()) {
+                    for (auto mod = config->mods.rbegin(); mod != config->mods.rend(); ++mod) {
+                        if (mod->filename() == "bluetooth-room") continue;
+                        diagnostic_profile = mod->filename().string();
+                        break;
+                    }
+                }
+                const auto report = diagnostic_profile + "\n" + result.error().message;
+                (void)call_android_activity("recordEngineFailure", report.c_str());
+#endif
                 if (!previous_mods) return 1;
                 config->mods = std::move(*previous_mods);
                 previous_mods.reset();
@@ -1762,6 +1820,10 @@ int run_application(std::span<const std::string> arguments, const std::filesyste
         return 0;
     } catch (const std::exception& error) {
         std::cerr << "Application failure: " << error.what() << '\n';
+#ifdef __ANDROID__
+        const auto report = std::string("\n") + error.what();
+        (void)call_android_activity("recordEngineFailure", report.c_str());
+#endif
         return 1;
     }
 }

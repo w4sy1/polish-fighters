@@ -3,6 +3,7 @@
 
 #pragma once
 #include "openlf2/ports/platform.hpp"
+#include "openlf2/detail/sprite_recovery.hpp"
 #include <memory>
 
 struct SDL_Renderer;
@@ -16,7 +17,7 @@ public:
     ~SpriteEffects();
     void clear();
     Result<void> prepare(SDL_Renderer& renderer, const ResourceSource& resources,
-                         std::span<const DrawCommand> commands, Rectangle area);
+                         std::span<const DrawCommand> commands, Rectangle area, detail::SpriteRecovery& recovery);
     Result<void> draw_shadows(SDL_Renderer& renderer, float offset_x, float offset_y);
     Result<SDL_Texture*> shaded(SDL_Renderer& renderer, const ResourceSource& resources,
                                 const SpriteCommand& sprite);

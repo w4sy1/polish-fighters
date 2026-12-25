@@ -110,6 +110,7 @@ end
 local screen, i18n, state
 -- Runtime-owned and bounded: never part of synchronized gameplay snapshots.
 local recent_events, last_event = {}, nil
+local last_heartbeat_match, last_heartbeat_frame
 local function diagnostic_context()
     local match = state and state.match and state.match.match
     local run = match and match.stage_run
@@ -118,11 +119,17 @@ local function diagnostic_context()
     for slot, value in pairs(match and match.items or {}) do
         objects = objects + 1
         if type(slot)=="number" and slot>=0 and slot<8 then
-            fighters[#fighters+1]={slot=slot,id=value.record and value.record.id}
+            fighters[#fighters+1]={slot=slot,id=value.record and value.record.id,name=value.record and value.record.name}
         end
     end
     table.sort(fighters,function(a,b) return a.slot<b.slot end)
-    return {screen=state and state.active or "startup",profile=catalog.profile_id,
+    local stage_module = module_cache["base/game/stage"]
+    local stage_details
+    if run and stage_module and stage_module.diagnostics then
+        local ok, details = pcall(stage_module.diagnostics, match, run)
+        if ok then stage_details = details end
+    end
+    return {screen=state and state.active or "startup",profile=catalog.profile_id,stage_details=stage_details,
         mode=match and match.mode,campaign=run and (run.source_path or catalog.stage_path),
         stage=run and run.id,phase=run and run.phase,frame=match and match.frame_number,
         fighters=fighters,object_count=objects}
@@ -132,8 +139,11 @@ local function note_event()
     local run=match and match.stage_run
     local key=table.concat({state and state.active or 'startup',tostring(run and run.id),tostring(run and run.phase)},':')
     local changed=key~=last_event
-    local heartbeat=match and match.frame_number and match.frame_number%300==0
+    local frame = match and match.frame_number
+    local heartbeat = frame and (match ~= last_heartbeat_match or not last_heartbeat_frame
+        or frame < last_heartbeat_frame or frame - last_heartbeat_frame >= 300)
     if changed or heartbeat then
+        last_heartbeat_match, last_heartbeat_frame = match, frame
         local context=diagnostic_context()
         last_event=key;recent_events[#recent_events+1]=context
         if #recent_events>16 then table.remove(recent_events,1) end
@@ -145,7 +155,13 @@ local function note_event()
                 report.events[index]=entry
             end
             report.version=application_version;report.native_version=build_label;report.time=local_time and local_time() or 'unknown'
-            doc.polish_fighters_last_session=report;write_settings(doc)
+            doc.polish_fighters_last_session=report
+            if context.screen == 'match' and context.stage_details then
+                -- Returning to the hub must not overwrite the last Stage snapshot.
+                doc.polish_fighters_last_stage={profile=context.profile,frame=context.frame,
+                    time=report.time,details=context.stage_details}
+            end
+            write_settings(doc)
         end)
     end
 end
@@ -307,7 +323,7 @@ function openlf2_describe()
 end
 
 function openlf2_frame(input)
-    note_event()
+    pcall(note_event) -- Diagnostics must never interrupt a match.
     local success, output, size = protected_call(function() return render(input) end, traceback)
     if not success then report_failure(output);error(output) end
     return output, size

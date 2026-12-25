@@ -232,6 +232,9 @@ public:
     virtual Result<void> restore_window(const WindowPlacement&) { return {}; }
     // Plays the sounds requested by one frame. Without an audio device this does nothing.
     virtual Result<void> play(std::span<const SoundCommand> sounds) = 0;
+    // Newly encountered missing sound effects; the caller records them once per profile.
+    virtual std::vector<std::string> take_sound_warnings() { return {}; }
+    virtual std::vector<std::string> take_sprite_warnings() { return {}; }
     // Triggers the haptic feedback requested by one frame. Best-effort: never fails for an
     // unavailable target (see RumbleCommand), only for a malformed request.
     virtual Result<void> rumble(std::span<const RumbleCommand> commands) = 0;
