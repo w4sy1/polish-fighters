@@ -1,0 +1,162 @@
+name: Polish Fighters release 0.18.33
+on:
+  push:
+    branches: [stable/release-0.18.33, main]
+    paths:
+      - '.github/workflows/release-0.18.33.yml'
+permissions:
+  contents: read
+jobs:
+  windows:
+    if: github.ref == 'refs/heads/stable/release-0.18.33'
+    runs-on: windows-2022
+    timeout-minutes: 360
+    defaults:
+      run:
+        working-directory: engine
+        shell: pwsh
+    steps:
+      - uses: actions/checkout@v4
+      - uses: actions/setup-python@v5
+        with:
+          python-version: '3.12'
+      - name: Install build dependencies
+        run: python -m pip install conan==2.32.0 Pillow==12.3.0 lupa==2.8 cryptography==50.0.1 jsonschema==4.25.1
+      - name: Validate developer tools
+        run: python -m unittest discover -s ../tests -v
+      - name: Build Windows x64
+        run: ./dist/build-windows.ps1 x64
+      - uses: actions/upload-artifact@v4
+        with:
+          name: PolishFighters-Windows-x64
+          path: engine/out/PolishFighters-Windows-x64.exe*
+          if-no-files-found: error
+  android:
+    if: github.ref == 'refs/heads/stable/release-0.18.33'
+    runs-on: ubuntu-24.04
+    timeout-minutes: 360
+    strategy:
+      fail-fast: false
+      matrix:
+        # arm64-v8a is the release APK; x86_64 runs on the Android emulator for testing.
+        abi: [arm64-v8a]
+    defaults:
+      run:
+        working-directory: engine
+    steps:
+      - uses: actions/checkout@v4
+      - uses: actions/setup-java@v4
+        with:
+          distribution: temurin
+          java-version: '17'
+      - uses: gradle/actions/setup-gradle@v4
+        with:
+          gradle-version: '8.13'
+      - name: Install Android SDK and NDK
+        run: |
+          yes | "$ANDROID_HOME/cmdline-tools/latest/bin/sdkmanager" --licenses > /dev/null || true
+          "$ANDROID_HOME/cmdline-tools/latest/bin/sdkmanager" 'platforms;android-35' 'build-tools;35.0.0' 'ndk;28.2.13676358'
+      - name: Install native build dependencies
+        run: |
+          python3 -m venv "$RUNNER_TEMP/conan-venv"
+          "$RUNNER_TEMP/conan-venv/bin/pip" install conan==2.32.0 Pillow==12.3.0
+          echo "$RUNNER_TEMP/conan-venv/bin" >> "$GITHUB_PATH"
+          if ! command -v cmake >/dev/null || ! command -v ninja >/dev/null; then
+            "$RUNNER_TEMP/conan-venv/bin/pip" install cmake==3.28.3 ninja
+          fi
+          pkg-config --version
+      - name: Build Android ${{ matrix.abi }}
+        env:
+          # The JVM tests do not depend on the packaged native ABI.
+          OPENLF2_ANDROID_RUN_UNIT_TESTS: 'true'
+        run: bash dist/build-android.sh ${{ matrix.abi }}
+      - name: Check bundled Polish Fighters scripts and application ID
+        run: python3 ../tools/check_apk.py out/PolishFighters-Android-${{ matrix.abi }}.apk
+      - uses: actions/upload-artifact@v4
+        with:
+          name: ${{ matrix.abi == 'arm64-v8a' && 'PolishFighters-Android-arm64' || format('PolishFighters-Android-{0}', matrix.abi) }}
+          path: engine/out/PolishFighters-Android-${{ matrix.abi }}.apk*
+          if-no-files-found: error
+  tests:
+    if: github.ref == 'refs/heads/stable/release-0.18.33'
+    runs-on: windows-2022
+    timeout-minutes: 30
+    defaults:
+      run:
+        working-directory: engine
+        shell: pwsh
+    steps:
+      - uses: actions/checkout@v4
+      - uses: actions/setup-python@v5
+        with:
+          python-version: '3.12'
+      - name: Install test dependencies
+        run: python -m pip install Pillow==12.3.0 lupa==2.8 cryptography==50.0.1 jsonschema==4.25.1
+      - name: Lua script tests
+        run: python ../tools/test_lua_scripts.py
+      - name: Python developer tool tests
+        run: python -m unittest discover -s ../tests -v
+  native:
+    if: github.ref == 'refs/heads/stable/release-0.18.33'
+    runs-on: windows-2022
+    timeout-minutes: 30
+    steps:
+      - uses: actions/checkout@v4
+      - uses: actions/setup-python@v5
+        with:
+          python-version: '3.12'
+      - name: Native room, network and data tests (MSVC)
+        shell: pwsh
+        run: ./tools/test_windows_native.ps1
+  publish:
+    # Main must be explicitly advanced to the exact successfully built staging commit.
+    if: github.ref == 'refs/heads/main'
+    runs-on: ubuntu-24.04
+    timeout-minutes: 15
+    permissions:
+      contents: write
+      actions: read
+    env:
+      GH_TOKEN: ${{ github.token }}
+      GH_REPO: ${{ github.repository }}
+    steps:
+      - name: Fetch and verify the successful staging build for this exact commit
+        shell: bash
+        run: |
+          set -euo pipefail
+          run_id="$(gh run list --workflow release-0.18.33.yml --branch stable/release-0.18.33 --commit "$GITHUB_SHA" --status success --limit 1 --json databaseId --jq '.[0].databaseId // empty')"
+          test -n "$run_id"
+          mkdir -p release
+          gh run download "$run_id" --name PolishFighters-Windows-x64 --dir release
+          gh run download "$run_id" --name PolishFighters-Android-arm64 --dir release
+          cd release
+          sha256sum -c PolishFighters-Windows-x64.exe.sha256
+          sha256sum -c PolishFighters-Android-arm64-v8a.apk.sha256
+          sha256sum PolishFighters-Windows-x64.exe PolishFighters-Android-arm64-v8a.apk > SHA256SUMS-0.18.33.txt
+      - name: Publish verified Windows and Android packages as Latest
+        shell: bash
+        run: |
+          set -euo pipefail
+          test "$(gh api "repos/$GH_REPO/releases/latest" --jq .tag_name)" = "v0.18.32"
+          if gh release view v0.18.33 >/dev/null 2>&1; then
+            echo "Release already exists; inspect it instead of overwriting."
+            exit 1
+          fi
+          cat > release-notes.md <<'NOTES'
+          ## Polish Fighters 0.18.33
+          - Diagnostyka Androida: logcat w grze, automatyczne raporty i kolejka ręcznych zgłoszeń przez istniejące API Discord.
+          - Stage: poprawki przejść między fazami w NTSD, obsługi obiektów przeciwników i balansu Easy/Normal/Hard w NTSD Community.
+          - Odporność na brakujące dźwięki i błędne lub brakujące sprite'y w Dragon Ball Super oraz OPLOS; gra kontynuuje działanie i raportuje problem. Nie uzupełniono wszystkich brakujących zewnętrznych zasobów.
+          - Ekran Twórcy rozdziela autorstwo Polish Fighters i zewnętrznych modów.
+          - Zachowano identyfikator aplikacji, format zapisów, dotychczasowe sterowanie i konfigurację podpisu APK.
+          - Wydanie zawiera instalator Windows x64 i APK Android ARM64 wraz z SHA-256. Dane zewnętrznych modów dostarcza użytkownik zgodnie z ich licencjami.
+          NOTES
+          gh release create v0.18.33 --draft --target "$GITHUB_SHA" --title "Polish Fighters 0.18.33" --notes-file release-notes.md \
+            release/PolishFighters-Windows-x64.exe release/PolishFighters-Windows-x64.exe.sha256 \
+            release/PolishFighters-Android-arm64-v8a.apk release/PolishFighters-Android-arm64-v8a.apk.sha256 \
+            release/SHA256SUMS-0.18.33.txt
+          gh release view v0.18.33 --json assets --jq '.assets[].name' | sort > actual-assets.txt
+          printf '%s\n' PolishFighters-Android-arm64-v8a.apk PolishFighters-Android-arm64-v8a.apk.sha256 PolishFighters-Windows-x64.exe PolishFighters-Windows-x64.exe.sha256 SHA256SUMS-0.18.33.txt | sort > expected-assets.txt
+          diff -u expected-assets.txt actual-assets.txt
+          gh release edit v0.18.33 --draft=false --latest
+          test "$(gh api "repos/$GH_REPO/releases/latest" --jq .tag_name)" = "v0.18.33"
