@@ -15,13 +15,20 @@ inline Result<void> check_sprite_bounds(std::string_view resource, Rectangle r, 
         + std::to_string(r.width) + "," + std::to_string(r.height)
         + " texture=" + std::to_string(width) + "x" + std::to_string(height));
 }
-// Narrow fallback for the observed experimental DBS pack. No fabricated pixels,
-// replacement animations, asset edits, or changes to combat. Valid draws still run.
+// Narrow fallback for audited legacy assets. No fabricated pixels, replacement
+// animations, asset edits, or changes to combat. Valid draws still run.
 class SpriteRecovery {
 public:
     bool skip(const SpriteCommand& sprite, const Error& error) {
-        if (error.code != ErrorCode::sprite_bounds
-            || !sprite.resource.starts_with("mods/dragon-ball-super/a/")) return false;
+        const bool invalid_dbs = error.code == ErrorCode::sprite_bounds
+            && sprite.resource.starts_with("mods/dragon-ball-super/a/");
+        // These three resources are absent even in the supplied OPLoS source.
+        // Skip their rendering only; do not remove the objects or change collisions.
+        const bool missing_oplos = error.code == ErrorCode::not_found
+            && (sprite.resource == "mods/oplos/a/000412.bmp"
+                || sprite.resource == "mods/oplos/a/000415.bmp"
+                || sprite.resource == "mods/oplos/a/000416.bmp");
+        if (!invalid_dbs && !missing_oplos) return false;
         if (reported_.size() < 128 && reported_.insert(sprite.resource).second)
             warnings_.push_back("Invalid sprite (skipped, game continued): " + error.message);
         return true;

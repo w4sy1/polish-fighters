@@ -944,7 +944,10 @@ private:
             const auto key = sprite.resource + (sprite.color_key ? ":key" : ":opaque");
             if (!textures_.contains(key)) {
                 auto bytes = resources_.read(sprite.resource);
-                if (!bytes) return std::unexpected(bytes.error());
+                if (!bytes) {
+                    if (sprite_recovery_.skip(sprite, bytes.error())) continue;
+                    return std::unexpected(bytes.error());
+                }
                 std::unique_ptr<SDL_IOStream, CloseStream> stream(SDL_IOFromConstMem(bytes->data(), bytes->size()));
                 if (!stream) return error();
                 const bool png = sprite.resource.ends_with(".png");

@@ -1662,7 +1662,10 @@ Result<void> run(const Configuration& config, std::optional<ProfileRequest>& pro
         for (const auto& warning : platform->take_sprite_warnings()) {
             std::cerr << warning << '\n';
 #ifdef __ANDROID__
-            const auto report = std::string("dragon-ball-super\n") + warning;
+            // The recovery policy is limited to these two asset namespaces.
+            const auto module = warning.find("mods/oplos/a/") != std::string::npos
+                ? "oplos" : "dragon-ball-super";
+            const auto report = std::string(module) + "\n" + warning;
             if (!call_android_activity("recordEngineSpriteWarning", report.c_str()))
                 SDL_LogError(SDL_LOG_CATEGORY_APPLICATION, "%s", warning.c_str());
 #endif
