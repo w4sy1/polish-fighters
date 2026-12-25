@@ -64,12 +64,49 @@ function stage.create(level,source_path)
         next_group = false, ending = false}
 end
 
+-- NTSD Community's imported story campaigns can schedule dozens of enemies
+-- simultaneously. Keep authored bosses, recruits and non-character objects;
+-- pace and scale only repeated ordinary enemies and soldier waves.
+local community_balance = {
+    [constants.difficulties.easy] = {limit = 5, scale = 0.35},
+    [constants.difficulties.normal] = {limit = 8, scale = 0.60},
+    [constants.difficulties.difficult] = {limit = 12, scale = 0.85},
+    [constants.difficulties.crazy] = {limit = 16, scale = 1.00},
+}
+local waiting_slot = -2
+local function balance_entry(catalog, entry)
+    if entry.kind == constants.stage_entry_kinds.boss or (entry.join or 0) > 0
+       or (entry.join_reserve or 0) > 0 then return false end
+    local selectors = constants.stage_record_selectors
+    if entry.id == selectors.random_fighter or entry.id == selectors.random_stage_enemy
+       or entry.id == selectors.random_stage_enemy_with_rare then return true end
+    local record = catalog.objects().by_id[entry.id]
+    return record and record.kind == record_kinds.character
+end
+local function enemy_population(state)
+    local total = 0
+    for index = constants.first_spawned_slot, constants.item_slots - 1 do
+        local value = state.items[index]
+        if value and value.team == constants.teams.enemies and value.record.kind == record_kinds.character
+           and value.hp > 0 then total = total + 1 end
+    end
+    return total
+end
+
 local function spawn(state, run, entry, runtime, slot)
+    if runtime.enemy_limit then
+        -- Count once per Stage update, not for every queued slot.
+        if run.enemy_population == nil then run.enemy_population = enemy_population(state) end
+        if run.enemy_population >= runtime.enemy_limit then
+            runtime.ids[slot] = waiting_slot
+            return
+        end
+    end
     local index = constants.first_spawned_slot
     while state.items[index] or run.marked[index] do
         index = index + 1
         if index >= constants.item_slots then
-            runtime.ids[slot] = -1
+            runtime.ids[slot] = runtime.enemy_limit and waiting_slot or -1
             return
         end
     end
@@ -135,6 +172,8 @@ local function spawn(state, run, entry, runtime, slot)
         value.vy = 0.0
     end
     if value.record.id == constants.item_ids.milk then value.hp = constants.points.milk_hp end
+    if run.enemy_population ~= nil and kind == record_kinds.character and value.team == constants.teams.enemies
+       and value.hp > 0 then run.enemy_population = run.enemy_population + 1 end
     runtime.count = runtime.count + 1
 end
 
@@ -216,13 +255,21 @@ local function start_phase(state, run)
             end
         end
     end
+    local catalog = require("base/game/catalog")
+    local policy = catalog.profile_id == "ntsd-community" and group < constants.stage_groups.survival
+        and community_balance[state.difficulty] or nil
+    run.enemy_limit = policy and policy.limit or nil
     local characters = 0
     for index = 0, constants.first_spawned_slot - 1 do
         local value = state.items[index]
         if value and value.record.kind == record_kinds.character then
             characters = characters + 1
-            if value.record.id == constants.fighter_ids.firzen then characters = characters + 1 end
-            if value.record.id == constants.fighter_ids.julian then characters = characters + 2 end
+            -- In Community those IDs belong to unrelated characters, not the
+            -- classic fusion/boss fighters for which the bonuses were designed.
+            if not policy then
+                if value.record.id == constants.fighter_ids.firzen then characters = characters + 1 end
+                if value.record.id == constants.fighter_ids.julian then characters = characters + 2 end
+            end
         end
     end
     if state.difficulty == constants.difficulties.crazy then characters = trunc(characters * 1.5 + 1.0) end
@@ -237,6 +284,12 @@ local function start_phase(state, run)
                 local scaled = characters * entry.ratio
                 runtime.total = trunc(entry.times * scaled)
                 runtime.parallel = math.min(trunc(scaled), 40)
+            end
+            if policy and balance_entry(catalog, entry) then
+                runtime.enemy_limit = policy.limit
+                runtime.total = math.max(0, math.ceil(runtime.total * policy.scale))
+                runtime.parallel = runtime.total > 0
+                    and math.min(math.max(1, runtime.parallel), runtime.total, policy.limit) or 0
             end
             for slot = 0, runtime.parallel - 1 do spawn(state, run, entry, runtime, slot) end
         end
@@ -297,6 +350,7 @@ function stage.diagnostics(state, run)
             .. " enemies=" .. enemies .. " alive=" .. alive .. " unspawned=" .. remaining,
     }
     lines[#lines + 1] = "source=" .. tostring(source) .. " phases=" .. n(data and data.phase_count)
+        .. " difficulty=" .. n(state.difficulty) .. (run.enemy_limit and " wave_cap=" .. n(run.enemy_limit) or "")
     for _, line in ipairs(actors) do lines[#lines + 1] = line end
     if omitted > 0 then lines[#lines + 1] = "Other characters: " .. omitted end
     return table.concat(lines, "\n"):sub(1, 2000)
@@ -305,6 +359,7 @@ end
 function stage.update(state, run)
     local display = {}
     run.marked = {}
+    run.enemy_population = nil
     local group = cdiv(run.id, 10)
     if run.result > 2 then
         if run.result == 3 then
@@ -344,13 +399,18 @@ function stage.update(state, run)
         local runtimes = run.runtime[run.phase] or {}
         for position, entry in ipairs(entries) do
             local runtime = runtimes[position]
-            if runtime and entry.id >= 0 and entry.kind > constants.stage_entry_kinds.soldier then
+            if runtime and entry.id >= 0 and (run.enemy_limit or entry.kind > constants.stage_entry_kinds.soldier) then
                 for slot = 0, (runtime.parallel or 0) - 1 do
                     local id = runtime.ids[slot] or -1
                     if id >= 0 then
+                        -- Reserve tracked slots until all waves have processed this
+                        -- tick; deferred groups must not claim another group's dead slot.
                         run.marked[id] = true
                         local value = state.items[id]
-                        if value and value.team == constants.teams.enemies and value.record.kind == record_kinds.character then run.boss_alive = 1 end
+                        if entry.kind > constants.stage_entry_kinds.soldier and value
+                           and value.team == constants.teams.enemies and value.record.kind == record_kinds.character then
+                            run.boss_alive = 1
+                        end
                     end
                 end
             end
@@ -361,7 +421,19 @@ function stage.update(state, run)
                 if runtime and entry.id >= 0 then
                     for slot = 0, (runtime.parallel or 0) - 1 do
                         local id = runtime.ids[slot] or -1
-                        if id >= 0 and not state.items[id] then
+                        if id == waiting_slot and pass == 1 and runtime.enemy_limit then
+                            -- A deferred wave slot is not a defeated enemy. Retry
+                            -- it when a place opens, unless its boss has been beaten.
+                            if runtime.count >= runtime.total then
+                                runtime.ids[slot] = -1
+                            elseif entry.kind == constants.stage_entry_kinds.soldier and run.boss_alive == 0 then
+                                runtime.ids[slot] = -1
+                                runtime.count = runtime.total
+                            else
+                                spawn(state, run, entry, runtime, slot)
+                                if runtime.ids[slot] ~= -1 then run.phase_done = 0 end
+                            end
+                        elseif id >= 0 and not state.items[id] then
                             if pass == 0 then
                                 -- Soldiers stop coming once no boss is left.
                                 if entry.kind == constants.stage_entry_kinds.soldier then
