@@ -167,6 +167,17 @@ function frame_rules.before_advance(state, index, value)
         value.frame = 0
     end
     local current = state_of(value)
+    -- NTSD uses a legacy 4xxx transformation: destination record is state - 4000,
+    -- with the normal sprite numbering (unlike 8xxx). Do not apply it to other mods:
+    -- their extended state ranges may have different meanings.
+    if value.record.kind == record_kinds.character and current >= 4000 and current < 5000
+       and require("base/game/catalog").profile_id == "ntsd" then
+        local record = objects.record(state, current - 4000)
+        if record and record.kind == record_kinds.character and not record.frame(0).undefined then
+            value.record = record
+            value.frame, value.pic_offset, value.wait_counter = 0, 0, 0
+        end
+    end
     if current >= constants.frame_state_ranges.record_transform_start
        and current < constants.frame_state_ranges.record_transform_end_exclusive then
         value.record = objects.record(state,
