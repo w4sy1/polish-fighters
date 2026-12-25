@@ -153,9 +153,8 @@ struct SpriteEffects::Impl {
         if (!image) return std::unexpected(image.error());
         const auto& region = sprite.source;
         const int w = region.width, h = region.height;
-        if (region.x < 0 || region.y < 0 || w <= 0 || h <= 0 || w > (*image)->w || h > (*image)->h
-            || region.x > (*image)->w - w || region.y > (*image)->h - h)
-            return fail(ErrorCode::format, "lit sprite rectangle outside texture: " + sprite.resource);
+        if (auto bounds = detail::check_sprite_bounds(sprite.resource, region, (*image)->w, (*image)->h); !bounds)
+            return std::unexpected(bounds.error());
         const auto pixels = static_cast<std::size_t>(w) * static_cast<std::size_t>(h);
         if (pixels > max_pixels) return fail(ErrorCode::limit, "lit sprite exceeds memory budget");
         std::vector<std::uint8_t> rgba(pixels * 4);
@@ -244,7 +243,7 @@ Result<SDL_Texture*> SpriteEffects::shaded(SDL_Renderer& renderer, const Resourc
     return (*entry)->shaded.get();
 }
 Result<void> SpriteEffects::prepare(SDL_Renderer& renderer, const ResourceSource& resources,
-                                    std::span<const DrawCommand> commands, Rectangle area) {
+                                    std::span<const DrawCommand> commands, Rectangle area, detail::SpriteRecovery& recovery) {
     auto& state = *impl_;
     state.has_shadow = false;
     bool active = false, shadows = false;
@@ -268,7 +267,10 @@ Result<void> SpriteEffects::prepare(SDL_Renderer& renderer, const ResourceSource
         if (!sprite || sprite->overlay || !sprite->lighting || !sprite->lighting->casts_shadow
             || sprite->lighting->shadow_opacity == 0) continue;
         auto cached = state.get(renderer, resources, *sprite);
-        if (!cached) return std::unexpected(cached.error());
+        if (!cached) {
+            if (recovery.skip(*sprite, cached.error())) continue;
+            return std::unexpected(cached.error());
+        }
         const auto& entry = **cached;
         const auto bounds = entry.shadow_bounds;
         const int x0 = static_cast<int>(std::floor(static_cast<float>(sprite->x) * sprite->scale_x)) + sprite->translate_x + bounds.x;

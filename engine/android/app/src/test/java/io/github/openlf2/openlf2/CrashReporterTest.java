@@ -39,6 +39,15 @@ public class CrashReporterTest {
         assertTrue(data.getString("description").contains("game continued"));
     }
 
+    @Test public void invalidSpriteIsReportedAsGraphicsNotCrash() throws Exception {
+        String reason = "Invalid sprite (skipped, game continued): mods/dragon-ball-super/a/000307.bmp";
+        JSONObject data = CrashReporter.payload(CrashReporter.SPRITE_WARNING_KIND, "dragon-ball-super",
+            reason, "stage: 0", reason, "0.18.32", "auto-test-sprite");
+        assertEquals("Błąd graficzny", data.getString("category"));
+        assertEquals(CrashReporter.SPRITE_WARNING_KIND, AppLogcat.reportKind(reason));
+        assertTrue(data.getString("description").contains("000307.bmp"));
+    }
+
     @Test public void errorIsDurableBeforeNetworkAndRepeatedEventIsDeduplicated() {
         Context context = RuntimeEnvironment.getApplication();
         assertFalse(CrashReporter.enabled(context));

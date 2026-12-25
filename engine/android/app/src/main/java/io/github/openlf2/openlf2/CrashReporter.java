@@ -26,6 +26,7 @@ final class CrashReporter {
         "https://www.projektocalenie.pl/projekty/polish-fighters/api/v1/bug-report";
     private static final String PREFS = "diagnostic-reporting";
     static final String AUDIO_WARNING_KIND = "Missing sound (game continued)";
+    static final String SPRITE_WARNING_KIND = "Invalid sprite (game continued)";
     private static final int MAX_PENDING = 48;
     private static final long DEDUP_MS = 10 * 60 * 1000;
     private static final ScheduledExecutorService WORKER = Executors.newSingleThreadScheduledExecutor(r -> {
@@ -107,7 +108,8 @@ final class CrashReporter {
     static JSONObject payload(String kind, String module, String reason, String context, String trace,
                               String version, String reference) throws Exception {
         JSONObject data = new JSONObject();
-        data.put("category", AUDIO_WARNING_KIND.equals(kind) ? "Dźwięk i muzyka" : "Awaria gry / crash");
+        data.put("category", AUDIO_WARNING_KIND.equals(kind) ? "Dźwięk i muzyka"
+            : SPRITE_WARNING_KIND.equals(kind) ? "Błąd graficzny" : "Awaria gry / crash");
         data.put("title", capped("Automatyczny raport: " + kind, 120));
         data.put("description", capped(capped(reason, 400) + "\n" + capped(context, 850), 1251));
         data.put("logs", capped(trace, 2600));

@@ -42,6 +42,7 @@ final class AppLogcat {
     }
 
     static String reportKind(String reason) {
+        if (reason.startsWith("Invalid sprite (skipped, game continued):")) return CrashReporter.SPRITE_WARNING_KIND;
         return reason.startsWith("Missing sound (skipped, game continued):")
             ? CrashReporter.AUDIO_WARNING_KIND : "Game logcat error";
     }

@@ -312,6 +312,7 @@ public:
         scaled_voice_bytes_ = 0;
         voices_.clear();
         sound_recovery_.reset();
+        sprite_recovery_.reset();
         track_.reset();
         music_resource_.clear();
         music_running_ = false;
@@ -379,6 +380,7 @@ public:
         });
     }
     std::vector<std::string> take_sound_warnings() override { return sound_recovery_.take_warnings(); }
+    std::vector<std::string> take_sprite_warnings() override { return sprite_recovery_.take_warnings(); }
     Result<void> rumble(std::span<const RumbleCommand> commands) override {
         constexpr Uint32 duration_ms = 150;
         for (const auto& command : commands) {
@@ -793,7 +795,7 @@ public:
         };
         const auto area = viewport.render_area.value_or(
             Rectangle{0, 0, viewport.width, viewport.height});
-        if (auto prepared = sprite_effects_.prepare(*renderer_, resources_, commands, area); !prepared) return prepared;
+        if (auto prepared = sprite_effects_.prepare(*renderer_, resources_, commands, area, sprite_recovery_); !prepared) return prepared;
         SDL_FRect destination{};
         if (viewport.render_area) {
             SDL_FRect picture{};
@@ -927,7 +929,10 @@ private:
             }
             if (sprite.lighting && sprite.lighting->character) {
                 auto lit = sprite_effects_.shaded(*renderer_, resources_, sprite);
-                if (!lit) return std::unexpected(lit.error());
+                if (!lit) {
+                    if (sprite_recovery_.skip(sprite, lit.error())) continue;
+                    return std::unexpected(lit.error());
+                }
                 if (!SDL_SetTextureColorMod(*lit, static_cast<Uint8>(sprite.tint >> 16),
                     static_cast<Uint8>(sprite.tint >> 8), static_cast<Uint8>(sprite.tint))) return error();
                 const SDL_FRect destination{static_cast<float>(sprite.x) * sprite.scale_x
@@ -982,9 +987,9 @@ private:
                 region.width = texture->w;
                 region.height = texture->h;
             }
-            if (region.x < 0 || region.y < 0 || region.width <= 0 || region.height <= 0 ||
-                region.x + region.width > texture->w || region.y + region.height > texture->h) {
-                return fail(ErrorCode::format, "sprite rectangle outside texture: " + sprite.resource);
+            if (auto bounds = detail::check_sprite_bounds(sprite.resource, region, texture->w, texture->h); !bounds) {
+                if (sprite_recovery_.skip(sprite, bounds.error())) continue;
+                return std::unexpected(bounds.error());
             }
             const SDL_FRect source{static_cast<float>(region.x), static_cast<float>(region.y),
                                    static_cast<float>(region.width), static_cast<float>(region.height)};
@@ -1316,6 +1321,7 @@ private:
     std::unique_ptr<CloseAudioDevice> audio_;
     std::map<std::string, Voice, std::less<>> voices_;
     detail::SoundRecovery sound_recovery_;
+    detail::SpriteRecovery sprite_recovery_;
     static constexpr std::size_t max_scaled_voice_bytes = 16 * 1024 * 1024;
     static constexpr std::size_t max_scaled_voices = 64;
     // A map entry's address is stable, so cached variants can identify their
