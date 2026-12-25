@@ -42,11 +42,11 @@ local function ears(camera, x)
     return hear(offset - spatialization.left_ear_offset), hear(offset - spatialization.right_ear_offset)
 end
 
-local function queue(state, bank, key, x)
+local function queue(state, bank, key, x, resource_override)
     state.sound_queue = state.sound_queue or {}
     local channel = state.sound_queue[bank .. key]
     if not channel then
-        channel = {bank = bank, resource = bank == "fixed" and fixed[key] or key, left = 0, right = 0}
+        channel = {bank = bank, resource = resource_override or (bank == "fixed" and fixed[key] or key), left = 0, right = 0}
         state.sound_queue[bank .. key] = channel
         state.sound_order = state.sound_order or {}
         state.sound_order[#state.sound_order + 1] = channel
@@ -57,7 +57,20 @@ local function queue(state, bank, key, x)
 end
 
 function sounds.item(state, x, path)
-    if path then queue(state, "item", sounds.canonical(path), x) end
+    if not path then return end
+    local key = sounds.canonical(path)
+    local resource
+    if key == "sprite/kanba/getthis!.wav" or key == "sprite/kanba/resultofmytraining!.wav" then
+        local catalog = require("base/game/catalog")
+        -- The two omitted files in the original DBS import are byte-identical
+        -- to its installed Kanba ha.wav. Keep the original queue key and restore
+        -- playback without changing any installed content-pack alias or ID.
+        if catalog.profile_id == "dragon-ball-super"
+            and catalog.source_path == "mods/dragon-ball-super/a/000785.txt" then
+            resource = "mods/dragon-ball-super/a/000588.wav"
+        end
+    end
+    queue(state, "item", key, x, resource)
 end
 
 function sounds.effect(state, x, channel)
