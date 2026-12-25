@@ -25,6 +25,9 @@ public:
     virtual Result<std::string> bluetooth(std::string_view) const {
         return fail(ErrorCode::script, "Bluetooth unavailable");
     }
+    virtual Result<std::string> manual_report(std::string_view, std::string_view) const {
+        return fail(ErrorCode::script, "Platform report transport unavailable");
+    }
     virtual Result<std::string> network_profile() const {
         return fail(ErrorCode::script, "Network profile provider unavailable");
     }

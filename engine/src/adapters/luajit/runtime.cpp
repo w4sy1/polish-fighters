@@ -83,12 +83,13 @@ struct ResourceBridge {
     std::optional<Result<std::string>> account_result;
     std::future<Result<std::string>> updates_future;
     std::optional<Result<std::string>> updates_result;
-    // Manual, structured bug report typed into the contact menu (bug_report_screen.lua). Sent
-    // through the account server's 'bug-report' operation (same HTTP channel as account_future
-    // above, via account_post) rather than straight to Discord -- the webhook URL/secret lives
-    // only on that server now, never in this client. See docs/BUG-REPORT-MENU-2.0-2026-11-22.md.
+    // Manual reports use the server's bug-report operation. Android uses its durable Java
+    // outbox; desktop retains the asynchronous account HTTP channel. No webhook in the client.
     std::future<Result<std::string>> report_bug_future;
     std::optional<Result<std::string>> report_bug_result;
+#ifdef __ANDROID__
+    std::string manual_report_ref;
+#endif
 #if defined(_WIN32) || defined(__ANDROID__)
     // Declared before mods_future: the worker writes progress until the future is destroyed.
     ModInstallProgress mods_progress;
@@ -577,18 +578,43 @@ int updates_operation(lua_State* state) {
 // raw JSON response string once the server has answered (the caller decodes it with
 // engine.json_decode to read result.report, the PF-BUG-NNNNNN number), "pending" while in
 // flight, or nil+message on failure (network, or the server rejecting it). Mirrors
-// account_operation's start/poll shape, and in fact reuses the same account_post HTTP channel
-// with a fixed "bug-report" operation and no bearer token -- no account is required to report a
-// bug. There is no webhook URL or secret anywhere in this client any more: see
-// docs/BUG-REPORT-MENU-2.0-2026-11-22.md for why (the player-written-text path used to call
-// submit_bug_report() straight into Discord; the automatic crash reporter is unrelated and still
-// does that -- see engine/src/adapters/sdl/crash_reporter.cpp / openlf2/core/crash_report.hpp).
+// account_operation's start/poll shape. On Android it uses the Java report transport and may
+// return a durable queued acknowledgement, not a delivery confirmation. Desktop uses account_post.
+// Both paths use the fixed bug-report operation without a bearer token; no account or webhook secret.
 int report_bug_operation(lua_State* state) {
 #ifdef __EMSCRIPTEN__
     lua_pushnil(state);lua_pushliteral(state,"Bug reports unavailable in this browser build");return 2;
 #else
     auto* bridge = resource_bridge(state);
     const auto* action = luaL_checkstring(state, 1);
+#ifdef __ANDROID__
+    // Android's durable Java outbox uses the same HTTPS transport as automatic reports.
+    if (std::strcmp(action, "poll") == 0) {
+        if (bridge->manual_report_ref.empty()) { lua_pushliteral(state, "pending"); return 1; }
+        bridge->report_bug_result = bridge->data.manual_report("poll", bridge->manual_report_ref);
+        if (!bridge->report_bug_result->has_value()) {
+            bridge->manual_report_ref.clear();
+            lua_pushnil(state); lua_pushstring(state, bridge->report_bug_result->error().message.c_str()); return 2;
+        }
+        const auto& value = bridge->report_bug_result->value();
+        if (value != "pending") bridge->manual_report_ref.clear();
+        lua_pushlstring(state, value.data(), value.size()); return 1;
+    }
+    if (std::strcmp(action, "start") != 0 || !bridge->manual_report_ref.empty()) {
+        lua_pushnil(state); lua_pushliteral(state, "Bug report already pending"); return 2;
+    }
+    std::size_t body_size = 0;
+    const auto* body = luaL_checklstring(state, 3, &body_size);
+    if (body_size == 0 || body_size > 8192) {
+        lua_pushnil(state); lua_pushliteral(state, "Bug report request exceeds limit"); return 2;
+    }
+    bridge->report_bug_result = bridge->data.manual_report("start", std::string_view(body, body_size));
+    if (!bridge->report_bug_result->has_value()) {
+        lua_pushnil(state); lua_pushstring(state, bridge->report_bug_result->error().message.c_str()); return 2;
+    }
+    bridge->manual_report_ref = bridge->report_bug_result->value();
+    lua_pushboolean(state, 1); return 1;
+#else
     if (std::strcmp(action, "poll") == 0) {
         if (!bridge->report_bug_future.valid()
             || bridge->report_bug_future.wait_for(std::chrono::seconds(0)) != std::future_status::ready) {
@@ -633,7 +659,8 @@ int report_bug_operation(lua_State* state) {
     }
     lua_pushboolean(state, 1);
     return 1;
-#endif
+#endif // __ANDROID__
+#endif // __EMSCRIPTEN__
 }
 int mods_operation(lua_State* state) {
 #if !defined(_WIN32) && !defined(__ANDROID__)

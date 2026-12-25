@@ -171,7 +171,7 @@ final class CrashReporter {
         } catch (Exception ignored) { return false; }
     }
 
-    private static boolean post(JSONObject data) throws Exception {
+    static JSONObject post(JSONObject data) throws Exception {
         HttpURLConnection connection = (HttpURLConnection) new URL(ENDPOINT).openConnection();
         try {
             connection.setInstanceFollowRedirects(false);
@@ -183,10 +183,9 @@ final class CrashReporter {
             byte[] body = data.toString().getBytes(StandardCharsets.UTF_8);
             connection.setFixedLengthStreamingMode(body.length);
             try (java.io.OutputStream out = connection.getOutputStream()) { out.write(body); }
-            if (connection.getResponseCode() != 200) return false;
+            if (connection.getResponseCode() != 200) return null;
             try (InputStream input = connection.getInputStream()) {
-                return new JSONObject(new String(GameDiagnostics.readLimited(input), StandardCharsets.UTF_8))
-                    .optBoolean("ok", false);
+                return new JSONObject(new String(GameDiagnostics.readLimited(input), StandardCharsets.UTF_8));
             }
         } finally { connection.disconnect(); }
     }
@@ -209,7 +208,8 @@ final class CrashReporter {
                     data = new JSONObject(new String(GameDiagnostics.readLimited(input), StandardCharsets.UTF_8));
                 }
                 if (!enabled(context)) return;
-                if (!post(data)) return; // still pending; retry in 30s or next launch
+                JSONObject response = post(data);
+                if (response == null || !response.optBoolean("ok", false)) return; // retry later
                 File sent = new File(directory, file.getName().replace(".json", ".sent"));
                 try (FileOutputStream out = new FileOutputStream(sent)) { out.write(1); }
                 file.delete(); // acknowledge only after positive response from the server
