@@ -253,6 +253,7 @@ function stage.diagnostics(state, run)
     local function flag(value) return value and "1" or "0" end
     local alive, enemies, remaining = 0, 0, 0
     local actors, omitted = {}, 0
+    local players, opponents, allies = {}, {}, {}
     for slot = 0, constants.item_slots - 1 do
         local value = state.items[slot]
         if value and value.record.kind == record_kinds.character then
@@ -260,6 +261,14 @@ function stage.diagnostics(state, run)
                 enemies = enemies + 1
                 if value.hp > 0 then alive = alive + 1 end
             end
+            local group = value.human and players or (value.team == constants.teams.enemies and opponents or allies)
+            group[#group + 1] = slot
+        end
+    end
+    -- Humans and opponents first: a large friendly team must not hide a boss from reports.
+    for _, group in ipairs({players, opponents, allies}) do
+        for _, slot in ipairs(group) do
+            local value = state.items[slot]
             if #actors < 10 then
                 local frame = value.record.frames and value.record.frames[value.frame]
                 actors[#actors + 1] = "s" .. slot .. " id=" .. n(value.record.id) .. " t=" .. n(value.team)
@@ -275,7 +284,8 @@ function stage.diagnostics(state, run)
     for _, wave in pairs(run.runtime[run.phase] or {}) do
         remaining = remaining + math.max(0, (wave.total or 0) - (wave.count or 0))
     end
-    local loaded = lists[run.source_path or require("base/game/catalog").stage_path]
+    local source = run.source_path or require("base/game/catalog").stage_path
+    local loaded = lists[source]
     local data = loaded and loaded[run.id]
     local phase = data and data.phases[run.phase]
     local lines = {
@@ -286,6 +296,7 @@ function stage.diagnostics(state, run)
             .. " shutter=" .. n(run.shutter) .. " boss=" .. n(run.boss_alive)
             .. " enemies=" .. enemies .. " alive=" .. alive .. " unspawned=" .. remaining,
     }
+    lines[#lines + 1] = "source=" .. tostring(source) .. " phases=" .. n(data and data.phase_count)
     for _, line in ipairs(actors) do lines[#lines + 1] = line end
     if omitted > 0 then lines[#lines + 1] = "Other characters: " .. omitted end
     return table.concat(lines, "\n"):sub(1, 2000)

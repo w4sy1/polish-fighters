@@ -18,6 +18,9 @@ assert(report:find('enemies=2 alive=1 unspawned=2',1,true))
 assert(report:find('s20 id=3 t=5 hp=500 f=0 blink=72',1,true))
 assert(report:find('right=1 block=1',1,true))
 assert(player.x_int==700 and enemy.blink==72 and run.phase==1 and run.go==169)
+for i=10,19 do state.items[i]=actor(7,1,400,700,0,false);state.items[i].human=false end
+report=stage.diagnostics(state,run)
+assert(report:find('s20 id=3 t=5',1,true),'enemy must not be hidden by friendly actors')
 for i=22,399 do state.items[i]=actor(7,5,400,700,0,false) end
 report=stage.diagnostics(state,run)
 assert(#report<=2000 and report:find('Other characters:',1,true))

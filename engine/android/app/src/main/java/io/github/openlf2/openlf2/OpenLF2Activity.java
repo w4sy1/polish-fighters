@@ -66,6 +66,18 @@ public final class OpenLF2Activity extends SDLActivity {
         } catch (RuntimeException ignored) { /* Diagnostics cannot stop a running fight. */ }
     }
 
+    /** A corrupt mod sprite is omitted only for that draw, not treated as an engine crash. */
+    public void recordEngineSpriteWarning(String message) {
+        try {
+            int newline = message.indexOf('\n');
+            String module = newline < 0 ? "" : message.substring(0, newline);
+            String reason = newline < 0 ? message : message.substring(newline + 1);
+            AppLogcat.append("Engine sprite warning [" + module + "]: " + reason);
+            AppLogcat.flush(this);
+            CrashReporter.record(this, CrashReporter.SPRITE_WARNING_KIND, module, reason, reason, false);
+        } catch (RuntimeException ignored) { /* Diagnostics cannot stop a running fight. */ }
+    }
+
     /** The player's explicit submission uses Android's report transport, not native cURL. */
     public String enqueueManualReport(String json) {
         try { return ManualReports.enqueue(this, json); }
