@@ -27,8 +27,8 @@ int main() {
     const Error missing{ErrorCode::not_found, "installer resource missing"};
     for (const auto* path : {"mods/oplos/a/000412.bmp", "mods/oplos/a/000415.bmp", "mods/oplos/a/000416.bmp"}) {
         sprite.resource = path;
-        assert(!recovery.skip(sprite, invalid.error()));
         assert(recovery.skip(sprite, missing));
+        assert(recovery.skip(sprite, invalid.error()));
         assert(recovery.skip(sprite, missing));
         assert(!recovery.skip(sprite, Error{ErrorCode::io, "read failed"}));
         assert(!recovery.skip(sprite, Error{ErrorCode::platform, "SDL failed"}));
@@ -39,6 +39,13 @@ int main() {
         sprite.resource = path;
         assert(!recovery.skip(sprite, missing));
     }
+    sprite.resource = "mods/oplos/a/000413.bmp";
+    assert(recovery.skip(sprite, invalid.error()));
+    assert(recovery.take_warnings().size() == 1);
+    sprite.resource = "mods/one-piece/a/000412.bmp";
+    assert(!recovery.skip(sprite, invalid.error()));
+    sprite.resource = "sprite/missing.bmp";
+    assert(!recovery.skip(sprite, invalid.error()));
     sprite.resource = resource;
     recovery.reset();
     assert(recovery.skip(sprite, invalid.error()));
