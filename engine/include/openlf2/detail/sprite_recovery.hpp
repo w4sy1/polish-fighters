@@ -20,15 +20,16 @@ inline Result<void> check_sprite_bounds(std::string_view resource, Rectangle r, 
 class SpriteRecovery {
 public:
     bool skip(const SpriteCommand& sprite, const Error& error) {
-        const bool invalid_dbs = error.code == ErrorCode::sprite_bounds
-            && sprite.resource.starts_with("mods/dragon-ball-super/a/");
+        const bool invalid_legacy = error.code == ErrorCode::sprite_bounds
+            && (sprite.resource.starts_with("mods/dragon-ball-super/a/")
+                || sprite.resource.starts_with("mods/oplos/a/"));
         // These three resources are absent even in the supplied OPLoS source.
         // Skip their rendering only; do not remove the objects or change collisions.
         const bool missing_oplos = error.code == ErrorCode::not_found
             && (sprite.resource == "mods/oplos/a/000412.bmp"
                 || sprite.resource == "mods/oplos/a/000415.bmp"
                 || sprite.resource == "mods/oplos/a/000416.bmp");
-        if (!invalid_dbs && !missing_oplos) return false;
+        if (!invalid_legacy && !missing_oplos) return false;
         if (reported_.size() < 128 && reported_.insert(sprite.resource).second)
             warnings_.push_back("Invalid sprite (skipped, game continued): " + error.message);
         return true;
