@@ -103,3 +103,19 @@ Istniejąca paczka DBS nie zawiera tego oryginalnego nagrania. Aktualizacja
 APK umożliwi rozgrywkę bez niego; odzyskanie dźwięku wymaga ponownego
 importu z oryginalnego, dostępnego użytkownikowi źródła i osobnego wydania
 paczki. Nie wstawiono zastępczego dźwięku ani nie zmieniono manifestów modów.
+
+## 2026-12-25 — ręczne zgłoszenia Androida
+
+Ręczny formularz na urządzeniu zgłaszał `Account request failed (28): Connection
+ timed out after 10003 milliseconds`, podczas gdy automaty zgłaszały awarie.
+Ręczne zgłoszenia Androida korzystają z tego samego systemowego HTTPS i stałego
+adresu API projektu co automatyczne, niezależnie od adresu serwera rozgrywek.
+Zapis atomowy w osobnej kolejce do 24 raportów następuje przed próbą sieciową;
+kliknięcie Wyślij jest zgodą na ten jeden raport, niezależnie od zgody na automaty.
+Brak potwierdzenia po 20 s oznacza oczekiwanie na ponowienie w tle co 30 s,
+nie dostarczenie. Odpowiedź `ok=true` wraz z numerem PF-BUG jest zapisywana
+przed usunięciem wiadomości. Używany jest ten sam client_ref przy ponowieniu.
+Automatyczna kolejka, zgoda, endpoint i polityka ponowień są nienaruszone.
+Windows zachowuje dotychczasową ścieżkę HTTP. Formy ekranu i funkcji gry nie zmieniono.
+Zgłoszenie kategorii Awaria gry, Sterowanie, Postacie, Rozgrywka lub Kampania
+zawiera ograniczony ostatni snapshot Stage, jeśli dostępny.

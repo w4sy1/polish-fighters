@@ -67,6 +67,7 @@ final class GameDiagnostics {
             }
         });
         CrashReporter.start(app);
+        ManualReports.start(app);
         if (Build.VERSION.SDK_INT >= 30) collectExit(app);
         AppLogcat.start(app);
     }
@@ -166,7 +167,7 @@ final class GameDiagnostics {
     }
     static String report(Context context) {
         StringBuilder text = new StringBuilder(header(context));
-        for (String name : new String[]{"java-last.txt", "native-last.txt", "native-return.txt", "launch-last.txt", "engine-last.txt", "logcat-last.txt", "upload-status.txt"}) {
+        for (String name : new String[]{"java-last.txt", "native-last.txt", "native-return.txt", "launch-last.txt", "engine-last.txt", "logcat-last.txt", "upload-status.txt", "manual-upload-status.txt"}) {
             File file = new File(context.getFilesDir(), "diagnostics/" + name);
             if (file.isFile()) try (InputStream input = new FileInputStream(file)) {
                 text.append("\n\n").append(name).append("\n").append(new String(readLimited(input), StandardCharsets.UTF_8));

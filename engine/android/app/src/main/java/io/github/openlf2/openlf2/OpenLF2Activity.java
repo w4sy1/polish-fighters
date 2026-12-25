@@ -66,6 +66,17 @@ public final class OpenLF2Activity extends SDLActivity {
         } catch (RuntimeException ignored) { /* Diagnostics cannot stop a running fight. */ }
     }
 
+    /** The player's explicit submission uses Android's report transport, not native cURL. */
+    public String enqueueManualReport(String json) {
+        try { return ManualReports.enqueue(this, json); }
+        catch (Exception ignored) { return ""; }
+    }
+
+    public String manualReportStatus(String reference) {
+        try { return ManualReports.status(this, reference); }
+        catch (Exception ignored) { return ""; }
+    }
+
     /** Reuses the existing diagnostics dialog; the main game menu is unchanged. */
     public void showGameDiagnostics() {
         runOnUiThread(() -> {

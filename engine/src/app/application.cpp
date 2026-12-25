@@ -677,6 +677,12 @@ public:
         if (auto value = android_activity_result("gameBluetooth", argument.c_str())) return std::move(*value);
         return fail(ErrorCode::script, "Bluetooth unavailable");
     }
+    Result<std::string> manual_report(std::string_view action, std::string_view value) const override {
+        const std::string argument(value);
+        if (auto result = android_activity_result(action == "start" ? "enqueueManualReport" : "manualReportStatus", argument.c_str());
+            result && !result->empty()) return std::move(*result);
+        return fail(ErrorCode::io, "Nie mozna zapisac lub odczytac kolejki zgloszen Androida");
+    }
 #endif
     Result<std::string> network_profile() const override { return profile_provider(); }
     Result<ScriptValue> read(ScriptData kind, std::string_view path) const override {
